@@ -37,7 +37,11 @@ ensure_repo_sources() {
   fi
 
   if [[ -d "${SRC_DIR}/.git" ]]; then
-    git -C "${SRC_DIR}" pull --ff-only -q || true
+    if git -C "${SRC_DIR}" fetch --depth 1 origin main -q; then
+      git -C "${SRC_DIR}" reset --hard origin/main -q
+    else
+      echo "  [!] Warning: failed to refresh repository cache; using existing files in ${SRC_DIR}." >&2
+    fi
   else
     rm -rf "${SRC_DIR}"
     git clone --depth 1 -q "${REPO_URL}" "${SRC_DIR}"
@@ -148,22 +152,26 @@ EOF
   fi
   local host_name
   host_name="$(hostname)"
-  if ! grep -qE "127\.0\.0\.1[[:space:]]+${host_name}(\s|$)" /etc/hosts 2>/dev/null; then
-    echo "127.0.0.1 ${host_name}" >> /etc/hosts
-  fi
-}
+  python3 - "${host_name}" <<'PYEOF'
+import sys
+from pathlib import Path
 
-test_dot_reachable() {
-  python3 - <<'PYEOF'
-import socket, ssl, sys
-ctx = ssl.create_default_context()
-try:
-    with socket.create_connection(("1.1.1.1", 853), timeout=2.5) as s:
-        with ctx.wrap_socket(s, server_hostname="cloudflare-dns.com"):
-            pass
+host = sys.argv[1].strip()
+if not host:
     sys.exit(0)
-except Exception:
-    sys.exit(1)
+p = Path("/etc/hosts")
+lines = p.read_text(encoding="utf-8", errors="ignore").splitlines() if p.is_file() else []
+for line in lines:
+    stripped = line.split("#", 1)[0].strip()
+    if not stripped:
+        continue
+    parts = stripped.split()
+    if len(parts) >= 2 and parts[0] == "127.0.0.1" and host in parts[1:]:
+        sys.exit(0)
+with p.open("a", encoding="utf-8") as fh:
+    if lines and lines[-1] != "":
+        fh.write("\n")
+    fh.write(f"127.0.0.1 {host}\n")
 PYEOF
 }
 
@@ -197,6 +205,10 @@ fi
 
 rm -f /etc/unbound/unbound.conf.d/gaming-dns.conf
 systemctl restart unbound 2>/dev/null || true
+if [[ -f /var/backups/gaming-dns/dnsdist.conf.orig ]]; then
+  cp -a /var/backups/gaming-dns/dnsdist.conf.orig /etc/dnsdist/dnsdist.conf
+  systemctl restart dnsdist 2>/dev/null || true
+fi
 rm -rf /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent
 EOF
   chmod 0700 /opt/gaming-dns-agent/self-uninstall.sh
@@ -239,19 +251,48 @@ setup_iran() {
     api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   fi
 
-  echo "[1/7] Installing required packages (unbound, dnsdist, ipset, openssl, python3)..."
-  install_pkg python3 ipset iptables netfilter-persistent ipset-persistent unbound dnsdist openssl ca-certificates
-
-  echo "[2/7] Freeing port 53 safely (without touching xray/x-ui/kariz/backpack)..."
+  echo "[1/7] Freeing port 53 safely (without touching xray/x-ui/kariz/backpack)..."
   free_port_53_safely
 
-  local dot_ok=0
-  if test_dot_reachable; then
-    dot_ok=1
-    echo "  -> DNS-over-TLS (:853) reachable: enabling encrypted DoT upstream in Unbound."
-  else
-    echo "  -> DoT (:853) unreachable: using hardened Unbound UDP/TCP upstream."
-  fi
+  echo "[2/7] Installing required packages (unbound, dnsdist, ipset, openssl, python3)..."
+  install_pkg python3 ipset iptables netfilter-persistent ipset-persistent unbound dnsdist openssl ca-certificates
+
+  echo "  -> Probing DNS upstreams (DoT :853 -> alt UDP ports -> standard UDP :53)..."
+  local probe_json probe_parsed dot_ok=0 upstream_mode="udp-53-fallback" forward_addrs="1.1.1.1,8.8.8.8" upstream_intercepted=0
+  probe_json="$(python3 "${repo_dir}/backend/iran-agent/iran_dns_agent.py" --probe-upstreams 2>/dev/null || echo '{}')"
+  probe_parsed="$(python3 - "${probe_json}" <<'PYEOF'
+import json, sys
+try:
+    data = json.loads(sys.argv[1] or "{}")
+except Exception:
+    data = {}
+print(data.get("mode", "udp-53-fallback"))
+print("1" if data.get("enable_dot") else "0")
+addrs = data.get("forward_addrs") or ["1.1.1.1", "8.8.8.8"]
+print(",".join(str(a) for a in addrs))
+print("1" if data.get("intercepted") else "0")
+PYEOF
+)"
+  upstream_mode="$(echo "${probe_parsed}" | sed -n '1p')"
+  dot_ok="$(echo "${probe_parsed}" | sed -n '2p')"
+  forward_addrs="$(echo "${probe_parsed}" | sed -n '3p')"
+  upstream_intercepted="$(echo "${probe_parsed}" | sed -n '4p')"
+
+  case "${upstream_mode}" in
+    dot)
+      echo "  -> Verified DNS-over-TLS (:853) upstreams: ${forward_addrs}"
+      ;;
+    udp-alt-port)
+      echo "  -> DoT blocked; verified unintercepted non-53 UDP upstreams: ${forward_addrs}"
+      ;;
+    udp-53)
+      echo "  -> DoT/alt ports unavailable; verified unintercepted UDP :53 upstreams: ${forward_addrs}"
+      ;;
+    *)
+      echo "  [!] Warning: all tested upstreams failed DNSSEC check (intercepted=${upstream_intercepted})."
+      echo "      Falling back to ${forward_addrs} with DNSSEC validation kept ENABLED globally."
+      ;;
+  esac
 
   echo "[3/7] Rendering Unbound & dnsdist configs with curated gaming domains..."
   python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
@@ -259,6 +300,7 @@ setup_iran() {
     --domains-file "${repo_dir}/backend/shared/gaming_domains.txt" \
     --sni-ip "${sni_ip}" \
     --enable-dot "${dot_ok}" \
+    --forward-addrs "${forward_addrs}" \
     --output /etc/unbound/unbound.conf.d/gaming-dns.conf
 
   if [[ -f /etc/dnsdist/dnsdist.conf && ! -f "${BACKUP_DIR}/dnsdist.conf.orig" ]]; then
@@ -389,11 +431,40 @@ ctx = ssl._create_unverified_context()
 with urllib.request.urlopen(f"https://127.0.0.1:{port}/health", timeout=5, context=ctx) as resp:
     data = json.loads(resp.read().decode())
 assert data.get("ok") is True, data
-game_ips, g_ms = iran_dns_agent.udp_dns_query_a("127.0.0.1", 53, "ea.com")
-direct_ips, d_ms = iran_dns_agent.udp_dns_query_a("127.0.0.1", 53, "google.com")
-assert sni_ip in game_ips, f"ea.com resolved to {game_ips}, expected {sni_ip}"
-assert direct_ips and sni_ip not in direct_ips, f"google.com resolved abnormally: {direct_ips}"
-print(f"VERIFIED: health=OK | ea.com->{game_ips[0]} ({g_ms}ms) | google.com->{direct_ips[0]} ({d_ms}ms)")
+
+game = iran_dns_agent.udp_dns_query_detail("127.0.0.1", 53, "ea.com")
+signed = iran_dns_agent.udp_dns_query_detail("127.0.0.1", 53, "example.com", dnssec_ok=True)
+unsigned = iran_dns_agent.udp_dns_query_detail("127.0.0.1", 53, "apple.com")
+google = iran_dns_agent.udp_dns_query_detail("127.0.0.1", 53, "google.com")
+
+assert game["rcode"] == 0 and sni_ip in game["ips"], (
+    f"ea.com failed: rcode={game['rcode_name']} ips={game['ips']} expected={sni_ip}"
+)
+assert signed["rcode"] == 0 and signed["ips"], (
+    f"example.com (DNSSEC signed) failed: rcode={signed['rcode_name']} ips={signed['ips']}"
+)
+assert unsigned["rcode"] == 0 and unsigned["ips"] and sni_ip not in unsigned["ips"], (
+    f"apple.com (normal unsigned) failed: rcode={unsigned['rcode_name']} ips={unsigned['ips']}"
+)
+
+if google["rcode"] == 0 and google["ips"] and sni_ip not in google["ips"]:
+    print(
+        f"VERIFIED: health=OK | ea.com->{game['ips'][0]} ({game['elapsed_ms']}ms) | "
+        f"example.com->{signed['ips'][0]} ({signed['elapsed_ms']}ms) | "
+        f"apple.com->{unsigned['ips'][0]} ({unsigned['elapsed_ms']}ms) | "
+        f"google.com->{google['ips'][0]} ({google['elapsed_ms']}ms)"
+    )
+else:
+    print(
+        f"VERIFIED (with upstream warning): health=OK | ea.com->{game['ips'][0]} ({game['elapsed_ms']}ms) | "
+        f"example.com->{signed['ips'][0]} ({signed['elapsed_ms']}ms) | "
+        f"apple.com->{unsigned['ips'][0]} ({unsigned['elapsed_ms']}ms)"
+    )
+    print(
+        f"WARNING: google.com returned rcode={google['rcode_name']} ips={google['ips']}. "
+        "This usually indicates transparent DNS/SafeSearch interception on upstream port 53 "
+        "while DNSSEC validation remains ENABLED globally."
+    )
 PYEOF
 
   if [[ "${interactive}" -eq 1 ]]; then
@@ -512,8 +583,18 @@ PYEOF
   local api_port_html=""
   local use_nginx=0
 
-  if systemctl is-active --quiet nginx 2>/dev/null || command -v nginx >/dev/null 2>&1 && ss -tuln | grep -qE ':443\b'; then
-    if [[ -z "${ssl_cert}" ]] || systemctl is-active --quiet nginx 2>/dev/null; then
+  if systemctl is-active --quiet nginx 2>/dev/null; then
+    if [[ -z "${ssl_cert}" ]]; then
+      use_nginx=1
+    elif python3 - <<'PYEOF'
+import re, subprocess, sys
+out = subprocess.run(["nginx", "-T"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+has_http = bool(re.search(r"^\s*http\s*\{", out, re.M))
+has_sub = bool(re.search(r"(?:location\s+[^\{]*sub|proxy_pass\s+[^\s;]*sub)", out, re.I))
+has_http_443 = bool(has_http and re.search(r"listen\s+[^;]*\b443\b[^;]*ssl", out, re.I))
+sys.exit(0 if (has_sub or has_http_443) else 1)
+PYEOF
+    then
       use_nginx=1
     fi
   fi
@@ -653,7 +734,49 @@ setup_sni() {
   echo "[1/4] Installing Nginx + libnginx-mod-stream + python3..."
   install_pkg python3 nginx libnginx-mod-stream
 
-  echo "[2/4] Configuring Nginx Stream SNI proxy & byte usage log..."
+  echo "[2/4] Checking existing Nginx configuration & setting up SNI proxy..."
+  python3 - <<'PYEOF'
+import re, sys
+from pathlib import Path
+
+conf = Path("/etc/nginx/nginx.conf")
+raw = conf.read_text(encoding="utf-8", errors="ignore") if conf.is_file() else ""
+if "# Auto-generated by GamingDns" in raw:
+    sys.exit(0)
+
+def uncommented(text: str) -> str:
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+conflicts: list[str] = []
+sites_enabled = Path("/etc/nginx/sites-enabled")
+if sites_enabled.is_dir():
+    for entry in sorted(sites_enabled.iterdir()):
+        if entry.name != "default":
+            conflicts.append(str(entry))
+        elif entry.is_file():
+            body = uncommented(entry.read_text(encoding="utf-8", errors="ignore"))
+            if re.search(r"\b(proxy_pass|fastcgi_pass|ssl_certificate)\b|listen\s+[^;]*\b443\b", body, re.I):
+                conflicts.append(str(entry))
+
+conf_d = Path("/etc/nginx/conf.d")
+if conf_d.is_dir():
+    for entry in sorted(conf_d.glob("*.conf")):
+        conflicts.append(str(entry))
+
+raw_active = uncommented(raw)
+if re.search(r"^\s*stream\s*\{", raw_active, re.M):
+    conflicts.append("/etc/nginx/nginx.conf (existing stream {} block)")
+if re.search(r"\b(proxy_pass|fastcgi_pass|ssl_certificate)\b|^\s*server\s*\{", raw_active, re.M | re.I):
+    conflicts.append("/etc/nginx/nginx.conf (existing server/proxy directives)")
+
+if conflicts:
+    print("ERROR: Refusing to overwrite existing Nginx configuration because active sites or custom directives were found:", file=sys.stderr)
+    for item in conflicts:
+        print(f"  - {item}", file=sys.stderr)
+    print("Use a dedicated SNI proxy server or merge /etc/nginx/sni-domains.map into your existing Nginx stream {} block manually.", file=sys.stderr)
+    sys.exit(1)
+PYEOF
+
   mkdir -p "${BACKUP_DIR}" /var/log/nginx
   if [[ -f /etc/nginx/nginx.conf && ! -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
     cp -a /etc/nginx/nginx.conf "${BACKUP_DIR}/nginx.conf.orig"
@@ -673,9 +796,21 @@ setup_sni() {
 
   nginx -t
   systemctl enable --now nginx
-  systemctl reload nginx
+  systemctl restart nginx
 
-  cat > /etc/logrotate.d/gaming-dns-sni <<'EOF'
+  local nginx_user="www-data"
+  nginx_user="$(python3 - <<'PYEOF'
+import pwd
+for name in ("www-data", "nginx", "nobody"):
+    try:
+        pwd.getpwnam(name)
+        print(name)
+        break
+    except KeyError:
+        continue
+PYEOF
+)"
+  cat > /etc/logrotate.d/gaming-dns-sni <<EOF
 /var/log/nginx/sni-usage.log {
     daily
     missingok
@@ -683,10 +818,10 @@ setup_sni() {
     compress
     delaycompress
     notifempty
-    create 0640 www-data adm
+    create 0640 ${nginx_user} adm
     sharedscripts
     postrotate
-        [ -s /run/nginx.pid ] && kill -USR1 "$(cat /run/nginx.pid)" 2>/dev/null || true
+        [ -s /run/nginx.pid ] && kill -USR1 "\$(cat /run/nginx.pid)" 2>/dev/null || true
     endscript
 }
 EOF
@@ -783,10 +918,10 @@ enable_service() {
   fi
 
   if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
-    local port=""
-    port="$(grep -E '^SSL_CERT_FILE=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
+    local ssl_cert_val=""
+    ssl_cert_val="$(grep -E '^SSL_CERT_FILE=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
     local api_port_html=""
-    if [[ -n "${port}" ]] && grep -q '^LISTEN_HOST=0.0.0.0' /etc/gaming-dns-foreign/config.env; then
+    if [[ -n "${ssl_cert_val}" ]] && grep -q '^LISTEN_HOST=0.0.0.0' /etc/gaming-dns-foreign/config.env; then
       api_port_html="$(grep -E '^LISTEN_PORT=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
     fi
     python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
@@ -862,7 +997,7 @@ uninstall_service() {
     systemctl daemon-reload 2>/dev/null || true
     if [[ -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
       cp -a "${BACKUP_DIR}/nginx.conf.orig" /etc/nginx/nginx.conf
-      nginx -t && systemctl reload nginx || true
+      nginx -t && systemctl restart nginx || true
     fi
     rm -rf /opt/gaming-dns-sni /etc/gaming-dns-sni /var/lib/gaming-dns-sni /etc/logrotate.d/gaming-dns-sni
     echo "[+] SNI Proxy usage meter removed cleanly."

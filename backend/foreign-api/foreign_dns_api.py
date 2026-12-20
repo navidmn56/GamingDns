@@ -1213,12 +1213,24 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
 
             dns_split_ok = bool(iran_reachable and iran_test.get("dns_split_ok", False))
             dns_ms = float(iran_test.get("dns_latency_ms", 0.0))
+            game_rcode = str(iran_test.get("game_rcode") or "")
+            direct_rcode = str(iran_test.get("direct_rcode") or "")
+            signed_ok = bool(iran_test.get("signed_ok", False))
+            direct_intercepted = bool(iran_test.get("direct_intercepted", False))
+            dns_error = str(iran_test.get("dns_error") or "")
             if dns_split_ok:
                 dns_fa = f"بازی‌ها از تانل گیم و سایت‌های عادی مستقیم باز می‌شوند ({dns_ms}ms)."
                 dns_en = f"Game domains route via SNI proxy and Google stays direct ({dns_ms}ms)."
+            elif not iran_reachable:
+                dns_fa = "ارتباط با سرور ایران برای بررسی DNS برقرار نشد."
+                dns_en = "Iran DNS agent unreachable for split-routing check."
+            elif direct_intercepted:
+                dns_fa = f"بررسی دامنه مستقیم ناموفق بود ({direct_rcode})؛ احتمال شنود/دستکاری DNS در شبکه دیتاسنتر ایران وجود دارد (دامنه‌های امضاشده سالم‌اند)."
+                dns_en = f"Direct domain check returned {direct_rcode}; transparent DNS interception detected upstream (signed DNSSEC domains still validate)."
             else:
-                dns_fa = "بررسی سرویس DNS سرور ایران ناموفق بود."
-                dns_en = "Iran DNS split-routing probe failed."
+                err_suffix = dns_error or f"game={game_rcode or '?'}, direct={direct_rcode or '?'}"
+                dns_fa = f"بررسی سرویس DNS سرور ایران ناموفق بود ({err_suffix})."
+                dns_en = f"Iran DNS split-routing probe failed ({err_suffix})."
 
             sni_ok = bool(iran_reachable and iran_test.get("sni_ok", False))
             sni_ms = float(iran_test.get("sni_latency_ms", 0.0))
@@ -1254,7 +1266,17 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "checks": {
                         "sub_check": {"ok": sub_ok, "detail_fa": sub_fa, "detail_en": sub_en},
                         "ipset_check": {"ok": ipset_ok, "detail_fa": ipset_fa, "detail_en": ipset_en},
-                        "dns_split_check": {"ok": dns_split_ok, "latency_ms": dns_ms, "detail_fa": dns_fa, "detail_en": dns_en},
+                        "dns_split_check": {
+                            "ok": dns_split_ok,
+                            "latency_ms": dns_ms,
+                            "game_rcode": game_rcode,
+                            "direct_rcode": direct_rcode,
+                            "signed_ok": signed_ok,
+                            "direct_intercepted": direct_intercepted,
+                            "dns_error": dns_error,
+                            "detail_fa": dns_fa,
+                            "detail_en": dns_en,
+                        },
                         "sni_proxy_check": {"ok": sni_ok, "latency_ms": sni_ms, "detail_fa": sni_fa, "detail_en": sni_en},
                     },
                 },

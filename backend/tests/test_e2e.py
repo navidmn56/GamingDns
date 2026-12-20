@@ -162,13 +162,18 @@ def create_mock_xui_db(db_path: Path) -> int:
     return future_ms
 
 
-def start_mock_dns_server(game_ip: str, direct_ip: str) -> tuple[socket.socket, int, threading.Event]:
-    """Minimal RFC 1035 UDP DNS responder returning game_ip for ea.com and direct_ip otherwise."""
+def start_mock_dns_server(
+    game_ip: str,
+    direct_ip: str,
+    servfail_domains: set[str] | None = None,
+) -> tuple[socket.socket, int, threading.Event]:
+    """Minimal RFC 1035 UDP DNS responder returning game_ip for ea.com, SERVFAIL for listed domains, and direct_ip otherwise."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 0))
     sock.settimeout(0.2)
     port = sock.getsockname()[1]
     stop_ev = threading.Event()
+    fail_set = {d.lower() for d in (servfail_domains or set())}
 
     def _parse_qname(pkt: bytes, offset: int) -> tuple[str, int]:
         labels: list[str] = []
@@ -194,6 +199,10 @@ def start_mock_dns_server(game_ip: str, direct_ip: str) -> tuple[socket.socket, 
             txid = data[:2]
             qname, q_end = _parse_qname(data, 12)
             question = data[12 : q_end + 4]
+            if qname in fail_set:
+                header = txid + struct.pack("!HHHHH", 0x8182, 1, 0, 0, 0)
+                sock.sendto(header + question, addr)
+                continue
             target_ip = game_ip if qname == "ea.com" else direct_ip
             header = txid + struct.pack("!HHHHH", 0x8180, 1, 1, 0, 0)
             answer = struct.pack("!HHHIH", 0xC00C, 1, 1, 60, 4) + socket.inet_aton(target_ip)
@@ -247,6 +256,25 @@ def test_config_renderer(tmp: Path) -> None:
     assert 'local-zone: "dl.playstation.net." transparent' in unbound_txt
     assert 'local-zone: "ea.com." redirect' in unbound_txt
     assert "forward-tls-upstream: yes" in unbound_txt
+
+    unbound_custom = render_dns_configs.render_unbound_config(
+        redirected,
+        direct,
+        "93.184.216.34",
+        enable_dot=False,
+        forward_addrs=["208.67.222.222@443", "208.67.220.220@5353"],
+    )
+    assert "forward-tls-upstream: yes" not in unbound_custom
+    assert "forward-addr: 208.67.222.222@443" in unbound_custom
+    assert "forward-addr: 208.67.220.220@5353" in unbound_custom
+
+    for bad_addr in ("1.1.1.1\ninclude: /etc/evil", "999.1.1.1", "1.1.1.1@70000", "1.1.1.1@853#bad host"):
+        failed = False
+        try:
+            render_dns_configs.validate_forward_addr(bad_addr)
+        except ValueError:
+            failed = True
+        assert failed, f"Expected validate_forward_addr to reject {bad_addr!r}"
 
     map_txt = render_dns_configs.render_nginx_map(redirected, direct)
     assert '.ea.com $ssl_preread_server_name;' in map_txt
@@ -480,6 +508,41 @@ def run_tests() -> None:
                 assert code == 200 and body["overall_ok"] is True, (code, body)
                 for stg in ("sub_check", "ipset_check", "dns_split_check", "sni_proxy_check"):
                     assert body["checks"][stg]["ok"] is True, (stg, body["checks"][stg])
+                split_chk = body["checks"]["dns_split_check"]
+                assert split_chk["game_rcode"] == "NOERROR", split_chk
+                assert split_chk["direct_rcode"] == "NOERROR", split_chk
+                assert split_chk["signed_ok"] is True, split_chk
+
+            # 7b. Verify RCODE reporting & forged empty DS detection
+            sf_sock, sf_port, sf_stop = start_mock_dns_server("127.0.0.1", "142.250.180.14", servfail_domains={"google.com"})
+            try:
+                sf_detail = iran_dns_agent.udp_dns_query_detail("127.0.0.1", sf_port, "google.com")
+                assert sf_detail["rcode"] == 2 and sf_detail["rcode_name"] == "SERVFAIL" and sf_detail["ips"] == [], sf_detail
+                old_dns_port = iran_srv.store.cfg.dns_test_port
+                iran_srv.store.cfg = iran_dns_agent.AgentConfig(**{**iran_srv.store.cfg.__dict__, "dns_test_port": sf_port})
+                try:
+                    code, sf_body = http_json(
+                        "POST",
+                        f"{foreign_url}/api/dns/test",
+                        {"sub_id": "sub-active-1"},
+                        headers={"X-Real-IP": "5.120.10.3"},
+                    )
+                    assert code == 200 and sf_body["overall_ok"] is False, (code, sf_body)
+                    sc = sf_body["checks"]["dns_split_check"]
+                    assert sc["ok"] is False and sc["direct_rcode"] == "SERVFAIL" and sc["signed_ok"] is True, sc
+                    assert sc["direct_intercepted"] is True and "SERVFAIL" in sc["detail_en"], sc
+                finally:
+                    iran_srv.store.cfg = iran_dns_agent.AgentConfig(**{**iran_srv.store.cfg.__dict__, "dns_test_port": old_dns_port})
+            finally:
+                sf_stop.set()
+                sf_sock.close()
+
+            assert iran_dns_agent.is_forged_empty_ds(
+                {"txid_ok": True, "rcode": 0, "ancount": 0, "nscount": 0, "has_opt": False, "ad": True}
+            ) is True
+            assert iran_dns_agent.is_forged_empty_ds(
+                {"txid_ok": True, "rcode": 0, "ancount": 0, "nscount": 2, "has_opt": True, "ad": True}
+            ) is False
 
             # 8. SNI usage log parsing + 10GB quota enforcement + renewal cycle reset
             usage_parsed = sni_usage_agent.parse_usage_lines(

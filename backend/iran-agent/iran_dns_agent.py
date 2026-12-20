@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -885,6 +886,49 @@ class IpsetStateStore:
             }
 
 
+RCODE_NAMES: dict[int, str] = {
+    0: "NOERROR",
+    1: "FORMERR",
+    2: "SERVFAIL",
+    3: "NXDOMAIN",
+    4: "NOTIMP",
+    5: "REFUSED",
+}
+QTYPE_A = 1
+QTYPE_DS = 43
+QTYPE_OPT = 41
+QTYPE_RRSIG = 46
+SAFE_SEARCH_SENTINEL_IPS = {"216.239.38.120"}
+
+DOT_CANDIDATES: list[tuple[str, int, str]] = [
+    ("1.1.1.1", 853, "cloudflare-dns.com"),
+    ("1.0.0.1", 853, "cloudflare-dns.com"),
+    ("8.8.8.8", 853, "dns.google"),
+    ("8.8.4.4", 853, "dns.google"),
+    ("9.9.9.9", 853, "dns.quad9.net"),
+    ("149.112.112.112", 853, "dns.quad9.net"),
+    ("94.140.14.14", 853, "dns.adguard-dns.com"),
+]
+ALT_UDP_CANDIDATES: list[tuple[str, int]] = [
+    ("208.67.222.222", 443),
+    ("208.67.220.220", 443),
+    ("208.67.222.222", 5353),
+    ("208.67.220.220", 5353),
+    ("9.9.9.9", 9953),
+    ("149.112.112.112", 9953),
+]
+STD_UDP_CANDIDATES: list[tuple[str, int]] = [
+    ("1.1.1.1", 53),
+    ("1.0.0.1", 53),
+    ("8.8.8.8", 53),
+    ("8.8.4.4", 53),
+    ("9.9.9.9", 53),
+    ("149.112.112.112", 53),
+    ("94.140.14.14", 53),
+    ("208.67.222.222", 53),
+]
+
+
 def _skip_dns_name(buf: bytes, offset: int) -> int:
     while offset < len(buf):
         length = buf[offset]
@@ -896,44 +940,307 @@ def _skip_dns_name(buf: bytes, offset: int) -> int:
     raise ValueError("Truncated DNS name")
 
 
-def udp_dns_query_a(host: str, port: int, qname: str, timeout: float = 2.5) -> tuple[list[str], float]:
-    """Perform a raw RFC 1035 UDP A query and return (ipv4_list, elapsed_ms)."""
+def _build_dns_query(qname: str, qtype: int = QTYPE_A, dnssec_ok: bool = False) -> tuple[int, bytes]:
     txid = random.randint(0, 65535)
     labels = [part.encode("ascii") for part in qname.strip(".").split(".") if part]
-    question = b"".join(bytes([len(lbl)]) + lbl for lbl in labels) + b"\x00" + struct.pack("!HH", 1, 1)
-    packet = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0) + question
+    question = b"".join(bytes([len(lbl)]) + lbl for lbl in labels) + b"\x00" + struct.pack("!HH", qtype, 1)
+    if dnssec_ok:
+        header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 1)
+        # EDNS0 OPT RR: root name (0), type 41, UDP payload 1232, DO=1 (0x00008000), rdlen=0
+        opt_rr = b"\x00" + struct.pack("!HHIH", QTYPE_OPT, 1232, 0x00008000, 0)
+        return txid, header + question + opt_rr
+    header = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0)
+    return txid, header + question
 
+
+def _parse_dns_response(resp: bytes, expected_txid: int) -> dict[str, Any]:
+    empty: dict[str, Any] = {
+        "txid_ok": False,
+        "rcode": -1,
+        "rcode_name": "INVALID",
+        "ad": False,
+        "cd": False,
+        "tc": False,
+        "qdcount": 0,
+        "ancount": 0,
+        "nscount": 0,
+        "arcount": 0,
+        "has_opt": False,
+        "has_rrsig": False,
+        "ips": [],
+    }
+    if len(resp) < 12:
+        return empty
+    r_txid, flags, qdcount, ancount, nscount, arcount = struct.unpack("!HHHHHH", resp[:12])
+    if r_txid != expected_txid:
+        return empty
+    rcode = flags & 0x000F
+    result: dict[str, Any] = {
+        "txid_ok": True,
+        "rcode": rcode,
+        "rcode_name": RCODE_NAMES.get(rcode, f"RCODE_{rcode}"),
+        "ad": bool(flags & 0x0020),
+        "cd": bool(flags & 0x0010),
+        "tc": bool(flags & 0x0200),
+        "qdcount": qdcount,
+        "ancount": ancount,
+        "nscount": nscount,
+        "arcount": arcount,
+        "has_opt": False,
+        "has_rrsig": False,
+        "ips": [],
+    }
+
+    offset = 12
+    try:
+        for _ in range(qdcount):
+            offset = _skip_dns_name(resp, offset) + 4
+        for sec_idx, count in enumerate((ancount, nscount, arcount)):
+            for _ in range(count):
+                if offset >= len(resp):
+                    break
+                offset = _skip_dns_name(resp, offset)
+                if offset + 10 > len(resp):
+                    break
+                rtype, rclass, _ttl, rdlength = struct.unpack("!HHIH", resp[offset : offset + 10])
+                offset += 10
+                rdata = resp[offset : offset + rdlength]
+                offset += rdlength
+                if len(rdata) != rdlength:
+                    break
+                if rtype == QTYPE_OPT:
+                    result["has_opt"] = True
+                elif rtype == QTYPE_RRSIG:
+                    result["has_rrsig"] = True
+                elif sec_idx == 0 and rtype == QTYPE_A and rclass == 1 and rdlength == 4:
+                    result["ips"].append(socket.inet_ntoa(rdata))
+    except ValueError:
+        pass
+    return result
+
+
+def _recv_exact(sock: socket.socket, length: int) -> bytes:
+    chunks = bytearray()
+    while len(chunks) < length:
+        chunk = sock.recv(length - len(chunks))
+        if not chunk:
+            raise EOFError("Truncated TCP DNS response")
+        chunks.extend(chunk)
+    return bytes(chunks)
+
+
+def tcp_dns_query_detail(
+    host: str,
+    port: int,
+    qname: str,
+    qtype: int = QTYPE_A,
+    dnssec_ok: bool = False,
+    timeout: float = 2.5,
+) -> dict[str, Any]:
+    txid, packet = _build_dns_query(qname, qtype=qtype, dnssec_ok=dnssec_ok)
+    framed = struct.pack("!H", len(packet)) + packet
+    t0 = time.perf_counter()
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(framed)
+        resp_len = struct.unpack("!H", _recv_exact(sock, 2))[0]
+        resp = _recv_exact(sock, resp_len)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    detail = _parse_dns_response(resp, txid)
+    detail["elapsed_ms"] = elapsed_ms
+    return detail
+
+
+def udp_dns_query_detail(
+    host: str,
+    port: int,
+    qname: str,
+    qtype: int = QTYPE_A,
+    dnssec_ok: bool = False,
+    timeout: float = 2.5,
+) -> dict[str, Any]:
+    """Perform an RFC 1035/EDNS0 UDP query (with TCP fallback on TC=1) and return parsed details."""
+    txid, packet = _build_dns_query(qname, qtype=qtype, dnssec_ok=dnssec_ok)
     t0 = time.perf_counter()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(timeout)
         sock.sendto(packet, (host, port))
         resp, _ = sock.recvfrom(4096)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    detail = _parse_dns_response(resp, txid)
+    detail["elapsed_ms"] = elapsed_ms
+    if detail.get("tc"):
+        try:
+            return tcp_dns_query_detail(host, port, qname, qtype=qtype, dnssec_ok=dnssec_ok, timeout=timeout)
+        except Exception:
+            pass
+    return detail
 
-    if len(resp) < 12:
-        return [], elapsed_ms
-    r_txid, _flags, qdcount, ancount, _nscount, _arcount = struct.unpack("!HHHHHH", resp[:12])
-    if r_txid != txid:
-        return [], elapsed_ms
 
-    offset = 12
-    for _ in range(qdcount):
-        offset = _skip_dns_name(resp, offset) + 4
+def dot_dns_query_detail(
+    host: str,
+    port: int,
+    server_name: str,
+    qname: str,
+    qtype: int = QTYPE_A,
+    dnssec_ok: bool = False,
+    timeout: float = 3.0,
+) -> dict[str, Any]:
+    """Perform a DNS-over-TLS query with verified TLS certificate."""
+    txid, packet = _build_dns_query(qname, qtype=qtype, dnssec_ok=dnssec_ok)
+    framed = struct.pack("!H", len(packet)) + packet
+    ctx = ssl.create_default_context()
+    t0 = time.perf_counter()
+    with socket.create_connection((host, port), timeout=timeout) as raw_sock:
+        raw_sock.settimeout(timeout)
+        with ctx.wrap_socket(raw_sock, server_hostname=server_name) as tls_sock:
+            tls_sock.settimeout(timeout)
+            tls_sock.sendall(framed)
+            resp_len = struct.unpack("!H", _recv_exact(tls_sock, 2))[0]
+            resp = _recv_exact(tls_sock, resp_len)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+    detail = _parse_dns_response(resp, txid)
+    detail["elapsed_ms"] = elapsed_ms
+    return detail
 
-    ips: list[str] = []
-    for _ in range(ancount):
-        if offset >= len(resp):
-            break
-        offset = _skip_dns_name(resp, offset)
-        if offset + 10 > len(resp):
-            break
-        rtype, rclass, _ttl, rdlength = struct.unpack("!HHIH", resp[offset : offset + 10])
-        offset += 10
-        rdata = resp[offset : offset + rdlength]
-        offset += rdlength
-        if rtype == 1 and rclass == 1 and rdlength == 4 and len(rdata) == 4:
-            ips.append(socket.inet_ntoa(rdata))
-    return ips, elapsed_ms
+
+def is_forged_empty_ds(detail: dict[str, Any]) -> bool:
+    """Detect stripped/forged empty DS responses that omit NSEC/NSEC3 proof or OPT."""
+    return (
+        detail.get("txid_ok", False)
+        and detail.get("rcode") == 0
+        and detail.get("ancount", 0) == 0
+        and (detail.get("nscount", 0) == 0 or not detail.get("has_opt", False))
+    )
+
+
+def _evaluate_upstream(query_fn: Any, label: str, spec: str) -> dict[str, Any]:
+    try:
+        ex_a = query_fn("example.com", QTYPE_A, True)
+        gg_ds = query_fn("google.com", QTYPE_DS, True)
+        gg_a = query_fn("google.com", QTYPE_A, False)
+    except Exception as exc:
+        return {"label": label, "spec": spec, "ok": False, "intercepted": False, "reason": str(exc)}
+
+    forged = is_forged_empty_ds(gg_ds)
+    sentinel_hit = any(ip in SAFE_SEARCH_SENTINEL_IPS for ip in gg_a.get("ips", []))
+    ex_ok = (
+        ex_a.get("rcode") == 0
+        and bool(ex_a.get("ips"))
+        and ex_a.get("has_opt", False)
+        and (ex_a.get("has_rrsig", False) or ex_a.get("ad", False))
+    )
+    ds_ok = (
+        gg_ds.get("rcode") == 0
+        and not forged
+        and gg_ds.get("nscount", 0) > 0
+        and gg_ds.get("has_opt", False)
+    )
+    a_ok = gg_a.get("rcode") == 0 and bool(gg_a.get("ips")) and not sentinel_hit
+    ok = bool(ex_ok and ds_ok and a_ok)
+    reason = "ok"
+    if forged or sentinel_hit:
+        reason = f"intercepted (ds_ns={gg_ds.get('nscount')}, ds_opt={gg_ds.get('has_opt')}, gg_ips={gg_a.get('ips')})"
+    elif not ex_ok:
+        reason = f"example.com failed ({ex_a.get('rcode_name')}, opt={ex_a.get('has_opt')})"
+    elif not ds_ok:
+        reason = f"google.com DS invalid ({gg_ds.get('rcode_name')}, ns={gg_ds.get('nscount')}, opt={gg_ds.get('has_opt')})"
+    elif not a_ok:
+        reason = f"google.com A invalid ({gg_a.get('rcode_name')}, ips={gg_a.get('ips')})"
+    return {
+        "label": label,
+        "spec": spec,
+        "ok": ok,
+        "intercepted": bool(forged or sentinel_hit),
+        "reason": reason,
+        "latency_ms": max(
+            float(ex_a.get("elapsed_ms", 0.0)),
+            float(gg_ds.get("elapsed_ms", 0.0)),
+        ),
+    }
+
+
+def probe_best_upstreams(timeout: float = 2.5) -> dict[str, Any]:
+    """Probe DoT (:853), non-53 UDP ports, and standard UDP (:53) for unintercepted DNSSEC upstreams."""
+    all_probes: list[dict[str, Any]] = []
+    any_intercepted = False
+
+    def _run_dot(item: tuple[str, int, str]) -> dict[str, Any]:
+        host, port, sni = item
+        spec = f"{host}@{port}#{sni}"
+        return _evaluate_upstream(
+            lambda qn, qt, do: dot_dns_query_detail(host, port, sni, qn, qtype=qt, dnssec_ok=do, timeout=timeout),
+            "dot",
+            spec,
+        )
+
+    def _run_udp(label: str, item: tuple[str, int]) -> dict[str, Any]:
+        host, port = item
+        spec = f"{host}@{port}" if port != 53 else host
+        return _evaluate_upstream(
+            lambda qn, qt, do: udp_dns_query_detail(host, port, qn, qtype=qt, dnssec_ok=do, timeout=timeout),
+            label,
+            spec,
+        )
+
+    with ThreadPoolExecutor(max_workers=len(DOT_CANDIDATES)) as pool:
+        dot_results = list(pool.map(_run_dot, DOT_CANDIDATES))
+    all_probes.extend(dot_results)
+    dot_ok = [r["spec"] for r in dot_results if r["ok"]]
+    if any(r["intercepted"] for r in dot_results):
+        any_intercepted = True
+    if dot_ok:
+        return {
+            "mode": "dot",
+            "enable_dot": True,
+            "forward_addrs": dot_ok[:4],
+            "intercepted": False,
+            "probes": all_probes,
+        }
+
+    with ThreadPoolExecutor(max_workers=len(ALT_UDP_CANDIDATES)) as pool:
+        alt_results = list(pool.map(lambda it: _run_udp("udp-alt-port", it), ALT_UDP_CANDIDATES))
+    all_probes.extend(alt_results)
+    alt_ok = [r["spec"] for r in alt_results if r["ok"]]
+    if any(r["intercepted"] for r in alt_results):
+        any_intercepted = True
+    if alt_ok:
+        return {
+            "mode": "udp-alt-port",
+            "enable_dot": False,
+            "forward_addrs": alt_ok[:4],
+            "intercepted": False,
+            "probes": all_probes,
+        }
+
+    with ThreadPoolExecutor(max_workers=len(STD_UDP_CANDIDATES)) as pool:
+        std_results = list(pool.map(lambda it: _run_udp("udp-53", it), STD_UDP_CANDIDATES))
+    all_probes.extend(std_results)
+    std_ok = [r["spec"] for r in std_results if r["ok"]]
+    if any(r["intercepted"] for r in std_results):
+        any_intercepted = True
+    if std_ok:
+        return {
+            "mode": "udp-53",
+            "enable_dot": False,
+            "forward_addrs": std_ok[:4],
+            "intercepted": False,
+            "probes": all_probes,
+        }
+
+    return {
+        "mode": "udp-53-fallback",
+        "enable_dot": False,
+        "forward_addrs": ["1.1.1.1", "8.8.8.8"],
+        "intercepted": any_intercepted,
+        "probes": all_probes,
+    }
+
+
+def udp_dns_query_a(host: str, port: int, qname: str, timeout: float = 2.5) -> tuple[list[str], float]:
+    """Perform a raw RFC 1035 UDP A query and return (ipv4_list, elapsed_ms)."""
+    detail = udp_dns_query_detail(host, port, qname, qtype=QTYPE_A, dnssec_ok=False, timeout=timeout)
+    return list(detail["ips"]), float(detail["elapsed_ms"])
 
 
 def probe_sni_proxy_tls(sni_ip: str, port: int, server_name: str, timeout: float = 3.0) -> tuple[bool, float, str]:
@@ -1187,25 +1494,68 @@ class IranAgentHandler(BaseHTTPRequestHandler):
                 sni_target = store.cfg.sni_proxy_ip
                 game_ips: list[str] = []
                 direct_ips: list[str] = []
+                game_rcode = "UNKNOWN"
+                direct_rcode = "UNKNOWN"
+                signed_rcode = "UNKNOWN"
+                signed_ok = False
+                direct_intercepted = False
                 dns_ms = 0.0
-                dns_error = ""
+                dns_errors: list[str] = []
                 try:
-                    game_ips, ms_game = udp_dns_query_a(
+                    game_res = udp_dns_query_detail(
                         store.cfg.dns_test_host,
                         store.cfg.dns_test_port,
                         store.cfg.test_game_domain,
                     )
-                    direct_ips, ms_dir = udp_dns_query_a(
+                    game_ips = list(game_res["ips"])
+                    game_rcode = str(game_res["rcode_name"])
+                    ms_game = float(game_res["elapsed_ms"])
+                except Exception as exc:
+                    ms_game = 0.0
+                    game_rcode = "ERROR"
+                    dns_errors.append(f"{store.cfg.test_game_domain}: {exc}")
+
+                try:
+                    dir_res = udp_dns_query_detail(
                         store.cfg.dns_test_host,
                         store.cfg.dns_test_port,
                         store.cfg.test_direct_domain,
                     )
-                    dns_ms = round(max(ms_game, ms_dir), 1)
+                    direct_ips = list(dir_res["ips"])
+                    direct_rcode = str(dir_res["rcode_name"])
+                    ms_dir = float(dir_res["elapsed_ms"])
                 except Exception as exc:
-                    dns_error = str(exc)
+                    ms_dir = 0.0
+                    direct_rcode = "ERROR"
+                    dns_errors.append(f"{store.cfg.test_direct_domain}: {exc}")
 
+                try:
+                    sig_res = udp_dns_query_detail(
+                        store.cfg.dns_test_host,
+                        store.cfg.dns_test_port,
+                        "example.com",
+                        dnssec_ok=True,
+                    )
+                    signed_rcode = str(sig_res["rcode_name"])
+                    signed_ok = sig_res["rcode"] == 0 and bool(sig_res["ips"])
+                except Exception as exc:
+                    signed_rcode = "ERROR"
+                    dns_errors.append(f"example.com: {exc}")
+
+                dns_ms = round(max(ms_game, ms_dir), 1)
                 game_ok = bool(game_ips) and (sni_target in game_ips if sni_target else True)
                 direct_ok = bool(direct_ips) and not any(x in store.cfg.blocked_ips for x in direct_ips)
+                if not game_ok and game_rcode not in ("NOERROR", "ERROR"):
+                    dns_errors.append(f"{store.cfg.test_game_domain}: {game_rcode}")
+                elif not game_ok and not game_ips and game_rcode == "NOERROR":
+                    dns_errors.append(f"{store.cfg.test_game_domain}: empty A answer")
+                if not direct_ok and direct_rcode not in ("NOERROR", "ERROR"):
+                    dns_errors.append(f"{store.cfg.test_direct_domain}: {direct_rcode}")
+                    if direct_rcode == "SERVFAIL" and signed_ok:
+                        direct_intercepted = True
+                elif not direct_ok and not direct_ips and direct_rcode == "NOERROR":
+                    dns_errors.append(f"{store.cfg.test_direct_domain}: empty A answer")
+                dns_error = "; ".join(dns_errors)
                 dns_split_ok = bool(game_ok and direct_ok)
 
                 if sni_target:
@@ -1225,7 +1575,12 @@ class IranAgentHandler(BaseHTTPRequestHandler):
                         "in_db": in_db,
                         "dns_split_ok": dns_split_ok,
                         "game_ips": game_ips,
+                        "game_rcode": game_rcode,
                         "direct_ips": direct_ips,
+                        "direct_rcode": direct_rcode,
+                        "signed_ok": signed_ok,
+                        "signed_rcode": signed_rcode,
+                        "direct_intercepted": direct_intercepted,
                         "dns_latency_ms": dns_ms,
                         "dns_error": dns_error,
                         "sni_ok": sni_ok,
@@ -1254,13 +1609,34 @@ class IranAgentHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "self_uninstall_script_missing"})
                     return
                 store._uninstalling = True
-                subprocess.Popen(
-                    ["/usr/bin/nohup", "/bin/bash", str(script)],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                self._send_json(HTTPStatus.OK, {"ok": True, "scheduled": True})
+                systemd_run = shutil.which("systemd-run")
+                scheduled_via_systemd = False
+                if systemd_run:
+                    unit_name = f"gaming-dns-self-uninstall-{int(time.time())}"
+                    proc = subprocess.run(
+                        [
+                            systemd_run,
+                            f"--unit={unit_name}",
+                            "--on-active=1s",
+                            "/bin/bash",
+                            str(script),
+                        ],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
+                    if proc.returncode == 0:
+                        scheduled_via_systemd = True
+                    else:
+                        LOG.warning("systemd-run failed (%s); falling back to nohup", proc.stderr.strip())
+                if not scheduled_via_systemd:
+                    subprocess.Popen(
+                        ["/usr/bin/nohup", "/bin/bash", str(script)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+                self._send_json(HTTPStatus.OK, {"ok": True, "scheduled": True, "systemd_transient": scheduled_via_systemd})
                 return
         except PermissionError as exc:
             self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(exc)})
@@ -1291,7 +1667,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Iran Gaming DNS ipset API agent")
     parser.add_argument("--config", default=None, help="Path to config.env file")
     parser.add_argument("--log-level", default="INFO", help="Logging level")
+    parser.add_argument("--probe-upstreams", action="store_true", help="Probe DNS upstreams and output JSON selection")
     args = parser.parse_args()
+
+    if args.probe_upstreams:
+        print(json.dumps(probe_best_upstreams()))
+        return 0
 
     logging.basicConfig(
         level=getattr(logging, args.log_level.upper(), logging.INFO),
