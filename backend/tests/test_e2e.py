@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT_DIR / "foreign-api"))
 sys.path.insert(0, str(ROOT_DIR / "sni-agent"))
 sys.path.insert(0, str(ROOT_DIR / "shared"))
 
+import diagnostics  # noqa: E402
 import foreign_dns_api  # noqa: E402
 import iran_dns_agent  # noqa: E402
 import render_dns_configs  # noqa: E402
@@ -550,6 +551,59 @@ def run_tests() -> None:
             assert iran_dns_agent.is_forged_empty_ds(
                 {"txid_ok": True, "rcode": 0, "ancount": 0, "nscount": 2, "has_opt": True, "ad": True}
             ) is False
+
+            # 7c. Advanced diagnostics: port conflicts, missing/corrupt x-ui.db, DNS health matrix, redaction
+            sample_ss = "\n".join(
+                [
+                    "Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process",
+                    'tcp   LISTEN 0      4096   *:443              *:*               users:(("xray",pid=412,fd=7))',
+                    'udp   UNCONN 0      0      0.0.0.0:53         0.0.0.0:*         users:(("named",pid=88,fd=3))',
+                ]
+            )
+            sni_conflicts = diagnostics.check_port_conflicts(sample_ss, diagnostics.ROLE_PORT_SPECS["sni"])
+            assert len(sni_conflicts) == 1 and sni_conflicts[0]["code"] == "E_PORT_CONFLICT", sni_conflicts
+            assert sni_conflicts[0]["process"] == "xray" and sni_conflicts[0]["pid"] == 412, sni_conflicts
+
+            iran_conflicts = diagnostics.check_port_conflicts(sample_ss, diagnostics.ROLE_PORT_SPECS["iran"])
+            assert len(iran_conflicts) == 1 and iran_conflicts[0]["process"] == "named", iran_conflicts
+
+            ok_ss = "\n".join(
+                [
+                    'tcp LISTEN 0 4096 *:443 *:* users:(("nginx",pid=123,fd=6))',
+                    'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("dnsdist",pid=124,fd=7))',
+                ]
+            )
+            assert diagnostics.check_port_conflicts(ok_ss, diagnostics.ROLE_PORT_SPECS["sni"]) == []
+            assert diagnostics.check_port_conflicts(ok_ss, diagnostics.ROLE_PORT_SPECS["iran"]) == []
+
+            missing_xui = diagnostics.diagnose_xui_readonly(str(tmp / "does-not-exist.db"))
+            assert missing_xui["ok"] is False and missing_xui["code"] == "E_XUI_MISSING", missing_xui
+            corrupt_db = tmp / "corrupt.db"
+            corrupt_db.write_text("not sqlite", encoding="utf-8")
+            corrupt_xui = diagnostics.diagnose_xui_readonly(str(corrupt_db))
+            assert corrupt_xui["ok"] is False and corrupt_xui["code"] == "E_XUI_DB_CORRUPT", corrupt_xui
+            ok_xui = diagnostics.diagnose_xui_readonly(str(xui_db))
+            assert ok_xui["ok"] is True and ok_xui["code"] == "OK", ok_xui
+
+            d_ok = diagnostics.diagnose_dns_health("127.0.0.1", mock_dns_port, sni_ip="127.0.0.1")
+            assert d_ok["ok"] is True and d_ok["fully_clean"] is True and d_ok["issues"] == [], d_ok
+
+            sf2_sock, sf2_port, sf2_stop = start_mock_dns_server("127.0.0.1", "142.250.180.14", servfail_domains={"google.com"})
+            try:
+                d_int = diagnostics.diagnose_dns_health("127.0.0.1", sf2_port, sni_ip="127.0.0.1")
+                assert d_int["ok"] is True and d_int["fully_clean"] is False, d_int
+                assert any(i["code"] == "E_DNS_INTERCEPT" for i in d_int["issues"]), d_int
+            finally:
+                sf2_stop.set()
+                sf2_sock.close()
+
+            assert diagnostics.classify_iran_error("TLS fingerprint mismatch")[0] == "E_TLS_PIN_MISMATCH"
+            assert diagnostics.classify_iran_error("unauthorized", status=401)[0] == "E_HMAC_MISMATCH"
+            assert diagnostics.classify_iran_error("peer_not_allowed", status=403)[0] == "E_PEER_BLOCKED"
+            assert diagnostics.classify_iran_error("timed out")[0] == "E_IRAN_UNREACHABLE"
+
+            redacted = diagnostics.redact_secrets('bash install.sh --setup-foreign "eyJ1IjoiYWJjZGVmZ2hpamtsbW5vcCJ9" API_SECRET=0123456789abcdef')
+            assert "eyJ1Ijoi" not in redacted and "0123456789abcdef" not in redacted and "<REDACTED>" in redacted, redacted
 
             # 8. SNI usage log parsing + 10GB quota enforcement + renewal cycle reset
             usage_parsed = sni_usage_agent.parse_usage_lines(

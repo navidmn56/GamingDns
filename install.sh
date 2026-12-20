@@ -6,7 +6,98 @@ SRC_DIR="/opt/gaming-dns-src"
 VELORA_DIR="/etc/3x-ui/sub_templates/velora"
 VELORA_HTML="${VELORA_DIR}/index.html"
 BACKUP_DIR="/var/backups/gaming-dns"
+LOG_DIR="/var/log/gaming-dns"
+SETUP_LOG="${LOG_DIR}/setup.log"
 XUI_DB_DEFAULT="/etc/x-ui/x-ui.db"
+
+redact_text() {
+  sed -E \
+    -e 's/(--setup-(iran|foreign|sni)[[:space:]]+"?)[^[:space:]"]+("?)/\1<REDACTED>\3/g' \
+    -e 's/(API_SECRET|X-Signature|IRAN_TLS_FINGERPRINT)=[^[:space:]]+/\1=<REDACTED>/g'
+}
+
+log_event() {
+  local level="$1"
+  local code="$2"
+  shift 2
+  local msg="$*"
+  local safe_msg ts
+  safe_msg="$(printf '%s' "${msg}" | redact_text)"
+  ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo 'unknown')"
+  if mkdir -p "${LOG_DIR}" 2>/dev/null; then
+    chmod 0750 "${LOG_DIR}" 2>/dev/null || true
+    touch "${SETUP_LOG}" 2>/dev/null || true
+    chmod 0600 "${SETUP_LOG}" 2>/dev/null || true
+    printf '%s [%s] [%s] %s\n' "${ts}" "${level}" "${code}" "${safe_msg}" >> "${SETUP_LOG}" 2>/dev/null || true
+  fi
+}
+
+die_code() {
+  local code="$1"
+  local msg="$2"
+  local hint="${3:-}"
+  log_event "ERROR" "${code}" "${msg}${hint:+ | Hint: ${hint}}"
+  echo "ERROR [${code}]: ${msg}" >&2
+  if [[ -n "${hint}" ]]; then
+    echo "  Hint: ${hint}" >&2
+  fi
+  echo "  Log:  ${SETUP_LOG}  |  Details: install.sh --logs" >&2
+  exit 1
+}
+
+on_err_trap() {
+  local ec=$?
+  local line="${1:-?}"
+  local cmd="${2:-?}"
+  log_event "ERROR" "E_UNEXPECTED" "Exit ${ec} at line ${line}: ${cmd}"
+  echo "ERROR [E_UNEXPECTED]: Installer stopped at line ${line} (exit ${ec})." >&2
+  echo "  Log: ${SETUP_LOG}  |  Run: install.sh --logs" >&2
+}
+
+trap 'on_err_trap "${LINENO}" "${BASH_COMMAND}"' ERR
+
+preflight_ports() {
+  local repo_dir="$1"
+  local role="$2"
+  local out=""
+  if [[ -f "${repo_dir}/backend/shared/diagnostics.py" ]] && command -v python3 >/dev/null 2>&1; then
+    if ! out="$(python3 "${repo_dir}/backend/shared/diagnostics.py" --mode check-ports --role "${role}" 2>&1)"; then
+      log_event "ERROR" "E_PORT_CONFLICT" "${out}"
+      echo "${out}" >&2
+      echo "  Log: ${SETUP_LOG}  |  Details: install.sh --logs" >&2
+      exit 1
+    fi
+  fi
+}
+
+verify_service_active() {
+  local svc="$1"
+  sleep 1
+  if ! systemctl is-active --quiet "${svc}" 2>/dev/null; then
+    local jtail=""
+    jtail="$(journalctl -u "${svc}.service" -n 15 --no-pager 2>/dev/null | redact_text || true)"
+    echo "  --- Recent journal for ${svc} ---" >&2
+    echo "${jtail}" >&2
+    log_event "ERROR" "E_SERVICE_START" "Service ${svc} failed to stay active: ${jtail}"
+    die_code "E_SERVICE_START" "Service '${svc}' failed to start or crashed." "Check the journal lines above or run 'install.sh --logs'."
+  fi
+  log_event "INFO" "SVC_OK" "Service ${svc} is active."
+}
+
+find_diagnostics_py() {
+  local repo_dir="${1:-}"
+  for cand in \
+    "${repo_dir}/backend/shared/diagnostics.py" \
+    "/opt/gaming-dns-agent/diagnostics.py" \
+    "/opt/gaming-dns-foreign/diagnostics.py" \
+    "/opt/gaming-dns-sni/diagnostics.py"; do
+    if [[ -n "${cand}" && -f "${cand}" ]]; then
+      echo "${cand}"
+      return 0
+    fi
+  done
+  return 1
+}
 
 # Resolve script directory cleanly even under `bash <(curl ...)`
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
@@ -51,8 +142,7 @@ ensure_repo_sources() {
 
 require_root() {
   if [[ "${EUID}" -ne 0 ]]; then
-    echo "ERROR: Please run this script as root (sudo bash install.sh)." >&2
-    exit 1
+    die_code "E_ROOT" "Please run this script as root." "Run: sudo bash install.sh"
   fi
 }
 
@@ -128,8 +218,15 @@ parse_setup_token() {
   python3 - "$1" <<'PYEOF'
 import base64, json, sys
 raw = sys.argv[1].strip()
-pad = "=" * ((4 - len(raw) % 4) % 4)
-data = json.loads(base64.urlsafe_b64decode((raw + pad).encode()).decode())
+if not raw:
+    sys.exit(2)
+try:
+    pad = "=" * ((4 - len(raw) % 4) % 4)
+    data = json.loads(base64.urlsafe_b64decode((raw + pad).encode()).decode())
+    if not isinstance(data, dict):
+        sys.exit(2)
+except Exception:
+    sys.exit(2)
 for key in ("u", "s", "fp", "iran_ip", "foreign_ip", "sni_ip"):
     print(str(data.get(key, "")).strip())
 PYEOF
@@ -225,7 +322,9 @@ setup_iran() {
   if [[ -n "${token}" ]]; then
     interactive=0
     local parsed
-    parsed="$(parse_setup_token "${token}")"
+    if ! parsed="$(parse_setup_token "${token}")"; then
+      die_code "E_TOKEN_INVALID" "Invalid or truncated --setup-iran token." "Copy the full quoted token printed by step [1] without missing characters."
+    fi
     api_secret="$(echo "${parsed}" | sed -n '2p')"
     iran_ip="$(echo "${parsed}" | sed -n '4p')"
     foreign_ip="$(echo "${parsed}" | sed -n '5p')"
@@ -251,7 +350,9 @@ setup_iran() {
     api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   fi
 
-  echo "[1/7] Freeing port 53 safely (without touching xray/x-ui/kariz/backpack)..."
+  log_event "INFO" "IRAN_START" "Starting Iran DNS setup (foreign=${foreign_ip}, sni=${sni_ip})"
+  echo "[1/7] Checking ports & freeing port 53 safely (without touching xray/x-ui/kariz/backpack)..."
+  preflight_ports "${repo_dir}" "iran"
   free_port_53_safely
 
   echo "[2/7] Installing required packages (unbound, dnsdist, ipset, openssl, python3)..."
@@ -311,10 +412,19 @@ PYEOF
     --mode dnsdist \
     --output /etc/dnsdist/dnsdist.conf
 
-  unbound-checkconf
-  dnsdist --check-config -C /etc/dnsdist/dnsdist.conf >/dev/null 2>&1 || dnsdist --check-config
+  local chk_out=""
+  if ! chk_out="$(unbound-checkconf 2>&1)"; then
+    die_code "E_UNBOUND_CHECK" "Unbound config check failed: ${chk_out}" "Inspect /etc/unbound/unbound.conf.d/gaming-dns.conf and fix the reported error."
+  fi
+  if ! chk_out="$(dnsdist --check-config -C /etc/dnsdist/dnsdist.conf 2>&1)"; then
+    if ! chk_out="$(dnsdist --check-config 2>&1)"; then
+      die_code "E_DNSDIST_CHECK" "dnsdist config check failed: ${chk_out}" "Inspect /etc/dnsdist/dnsdist.conf and fix the reported error."
+    fi
+  fi
   systemctl enable --now unbound dnsdist
   systemctl restart unbound dnsdist
+  verify_service_active "unbound"
+  verify_service_active "dnsdist"
 
   echo "[4/7] Configuring ipset 'dns_users' & isolated iptables chains..."
   ipset create dns_users hash:ip -exist
@@ -355,6 +465,7 @@ PYEOF
   install -d -m 0755 /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent
   install -m 0755 "${repo_dir}/backend/iran-agent/iran_dns_agent.py" /opt/gaming-dns-agent/iran_dns_agent.py
   install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-agent/render_dns_configs.py
+  install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-agent/diagnostics.py
   install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-agent/gaming_domains.txt
 
   openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
@@ -418,10 +529,11 @@ EOF
   systemctl daemon-reload
   systemctl enable --now gaming-dns-iran.service
   systemctl restart gaming-dns-iran.service
-  sleep 1
+  verify_service_active "gaming-dns-iran"
 
   echo "[7/7] Verifying Iran Agent TLS health & local split-DNS resolution..."
-  python3 - "${listen_port}" "${sni_ip}" <<'PYEOF'
+  local dns_rc=0
+  if python3 - "${listen_port}" "${sni_ip}" <<'PYEOF'
 import json, ssl, sys, urllib.request
 sys.path.insert(0, "/opt/gaming-dns-agent")
 import iran_dns_agent
@@ -461,11 +573,23 @@ else:
         f"apple.com->{unsigned['ips'][0]} ({unsigned['elapsed_ms']}ms)"
     )
     print(
-        f"WARNING: google.com returned rcode={google['rcode_name']} ips={google['ips']}. "
-        "This usually indicates transparent DNS/SafeSearch interception on upstream port 53 "
-        "while DNSSEC validation remains ENABLED globally."
+        f"WARNING [E_DNS_INTERCEPT]: google.com returned rcode={google['rcode_name']} ips={google['ips']}. "
+        "Transparent DNS/SafeSearch interception detected on upstream port 53; DNSSEC stays ENABLED globally."
     )
+    sys.exit(10)
 PYEOF
+  then
+    dns_rc=0
+  else
+    dns_rc=$?
+  fi
+  if [[ "${dns_rc}" -eq 10 ]]; then
+    log_event "WARN" "E_DNS_INTERCEPT" "google.com returned non-NOERROR while example.com and apple.com passed."
+  elif [[ "${dns_rc}" -ne 0 ]]; then
+    die_code "E_DNS_HEALTH" "Iran DNS verification failed (exit ${dns_rc})." "Run 'install.sh --status' or 'install.sh --logs' for details."
+  else
+    log_event "INFO" "IRAN_OK" "Iran DNS setup verified cleanly (upstream=${upstream_mode})."
+  fi
 
   if [[ "${interactive}" -eq 1 ]]; then
     local setup_tok
@@ -519,7 +643,9 @@ setup_foreign() {
   if [[ -n "${token}" ]]; then
     interactive=0
     local parsed
-    parsed="$(parse_setup_token "${token}")"
+    if ! parsed="$(parse_setup_token "${token}")"; then
+      die_code "E_TOKEN_INVALID" "Invalid or truncated --setup-foreign token." "Copy the full quoted token printed by step [1] without missing characters."
+    fi
     iran_url="$(echo "${parsed}" | sed -n '1p')"
     api_secret="$(echo "${parsed}" | sed -n '2p')"
     tls_fp="$(echo "${parsed}" | sed -n '3p')"
@@ -540,14 +666,21 @@ setup_foreign() {
     foreign_ip="${foreign_ip:-${detected_ip}}"
   fi
 
+  log_event "INFO" "FOREIGN_START" "Starting Foreign 3X-UI setup (iran=${iran_ip}, sni=${sni_ip})"
   local xui_db="${XUI_DB_DEFAULT}"
   if [[ ! -f "${xui_db}" ]]; then
-    echo "ERROR: ${xui_db} not found on this server." >&2
-    exit 1
+    die_code "E_XUI_MISSING" "Sanaei 3X-UI database not found at ${xui_db}." "Install 3X-UI first or run option 2 on the server hosting x-ui.db."
   fi
 
-  echo "[1/6] Checking python3 & inspecting 3X-UI read-only..."
+  echo "[1/6] Checking python3, ports & inspecting 3X-UI read-only..."
   install_pkg python3
+  if [[ -f "${repo_dir}/backend/shared/diagnostics.py" ]]; then
+    local xui_chk=""
+    if ! xui_chk="$(python3 "${repo_dir}/backend/shared/diagnostics.py" --mode check-xui --xui-db "${xui_db}" 2>&1)"; then
+      die_code "E_XUI_DB_CORRUPT" "${xui_chk}" "Verify x-ui.db permissions and SQLite integrity."
+    fi
+  fi
+  preflight_ports "${repo_dir}" "foreign"
   inspect_xui_readonly "${xui_db}"
 
   # Read subCertFile / subKeyFile read-only
@@ -640,6 +773,7 @@ PYEOF
   install -d -m 0755 /opt/gaming-dns-foreign /etc/gaming-dns-foreign
   install -m 0755 "${repo_dir}/backend/foreign-api/foreign_dns_api.py" /opt/gaming-dns-foreign/foreign_dns_api.py
   install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-foreign/render_dns_configs.py
+  install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
   install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
 
   cat > /etc/gaming-dns-foreign/config.env <<EOF
@@ -690,21 +824,29 @@ EOF
   systemctl daemon-reload
   systemctl enable --now gaming-dns-foreign.service
   systemctl restart gaming-dns-foreign.service
-  sleep 1
+  verify_service_active "gaming-dns-foreign"
 
   echo "[5/6] Checking /api/dns/health..."
   local scheme="http"
   [[ -n "${ssl_cert}" && "${listen_host}" == "0.0.0.0" ]] && scheme="https"
   python3 - "${scheme}" "${listen_port}" <<'PYEOF' || true
-import ssl, sys, urllib.request
+import json, ssl, sys, urllib.error, urllib.request
 scheme, port = sys.argv[1], sys.argv[2]
 ctx = ssl._create_unverified_context() if scheme == "https" else None
 try:
     with urllib.request.urlopen(f"{scheme}://127.0.0.1:{port}/api/dns/health", timeout=5, context=ctx) as resp:
         print("HEALTH:", resp.read().decode())
+except urllib.error.HTTPError as exc:
+    raw = exc.read().decode(errors="replace")
+    try:
+        info = json.loads(raw)
+        print(f"HEALTH ({exc.code}): xui_db={info.get('xui_db')} ({info.get('xui_error') or 'ok'}), iran_agent={info.get('iran_agent')} ({info.get('iran_error') or 'ok'})")
+    except Exception:
+        print(f"HEALTH ({exc.code}): {raw}")
 except Exception as exc:
-    print("HEALTH NOTE (expected until Iran server is paired):", exc)
+    print("HEALTH ERROR:", exc)
 PYEOF
+  log_event "INFO" "FOREIGN_OK" "Foreign 3X-UI setup complete (host=${listen_host}:${listen_port})."
 
   echo "[6/6] Foreign 3X-UI setup complete!"
   if [[ "${interactive}" -eq 1 ]]; then
@@ -730,7 +872,9 @@ setup_sni() {
 
   if [[ -n "${token}" ]]; then
     local parsed
-    parsed="$(parse_setup_token "${token}")"
+    if ! parsed="$(parse_setup_token "${token}")"; then
+      die_code "E_TOKEN_INVALID" "Invalid or truncated --setup-sni token." "Copy the full quoted token printed by step [1] without missing characters."
+    fi
     iran_url="$(echo "${parsed}" | sed -n '1p')"
     api_secret="$(echo "${parsed}" | sed -n '2p')"
     tls_fp="$(echo "${parsed}" | sed -n '3p')"
@@ -742,11 +886,13 @@ setup_sni() {
     iran_url="https://${iran_ip}:9853"
   fi
 
-  echo "[1/4] Installing Nginx + libnginx-mod-stream + python3..."
+  log_event "INFO" "SNI_START" "Starting Destination SNI proxy setup (iran=${iran_ip})"
+  echo "[1/4] Checking port 443 & installing Nginx + libnginx-mod-stream + python3..."
+  preflight_ports "${repo_dir}" "sni"
   install_pkg python3 nginx libnginx-mod-stream
 
   echo "[2/4] Checking existing Nginx configuration & setting up SNI proxy..."
-  python3 - <<'PYEOF'
+  if ! python3 - <<'PYEOF'
 import re, sys
 from pathlib import Path
 
@@ -781,12 +927,14 @@ if re.search(r"\b(proxy_pass|fastcgi_pass|ssl_certificate)\b|^\s*server\s*\{", r
     conflicts.append("/etc/nginx/nginx.conf (existing server/proxy directives)")
 
 if conflicts:
-    print("ERROR: Refusing to overwrite existing Nginx configuration because active sites or custom directives were found:", file=sys.stderr)
+    print("ERROR [E_NGINX_CONFLICT]: Refusing to overwrite existing Nginx configuration:", file=sys.stderr)
     for item in conflicts:
         print(f"  - {item}", file=sys.stderr)
-    print("Use a dedicated SNI proxy server or merge /etc/nginx/sni-domains.map into your existing Nginx stream {} block manually.", file=sys.stderr)
     sys.exit(1)
 PYEOF
+  then
+    die_code "E_NGINX_CONFLICT" "Existing active Nginx sites or custom stream {} block detected." "Use a dedicated SNI server or merge /etc/nginx/sni-domains.map manually."
+  fi
 
   mkdir -p "${BACKUP_DIR}" /var/log/nginx
   if [[ -f /etc/nginx/nginx.conf && ! -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
@@ -805,9 +953,13 @@ PYEOF
     --usage-log /var/log/nginx/sni-usage.log \
     --output /etc/nginx/nginx.conf
 
-  nginx -t
+  local nginx_chk=""
+  if ! nginx_chk="$(nginx -t 2>&1)"; then
+    die_code "E_NGINX_TEST" "Nginx config test failed: ${nginx_chk}" "Inspect /etc/nginx/nginx.conf and run 'nginx -t'."
+  fi
   systemctl enable --now nginx
   systemctl restart nginx
+  verify_service_active "nginx"
 
   local nginx_user="www-data"
   nginx_user="$(python3 - <<'PYEOF'
@@ -840,6 +992,7 @@ EOF
   echo "[3/4] Installing 10 GB SNI Usage Meter Agent..."
   install -d -m 0755 /opt/gaming-dns-sni /etc/gaming-dns-sni /var/lib/gaming-dns-sni
   install -m 0755 "${repo_dir}/backend/sni-agent/sni_usage_agent.py" /opt/gaming-dns-sni/sni_usage_agent.py
+  install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-sni/diagnostics.py
 
   cat > /etc/gaming-dns-sni/config.env <<EOF
 IRAN_AGENT_URL=${iran_url}
@@ -871,6 +1024,8 @@ EOF
   systemctl daemon-reload
   systemctl enable --now gaming-dns-sni.service
   systemctl restart gaming-dns-sni.service
+  verify_service_active "gaming-dns-sni"
+  log_event "INFO" "SNI_OK" "SNI Proxy and 10 GB usage meter are active."
   echo "SNI Proxy + 10 GB Usage Meter is active!"
 }
 
@@ -1031,6 +1186,12 @@ uninstall_service() {
 }
 
 show_status() {
+  local repo_dir="${1:-}"
+  local diag_py=""
+  if diag_py="$(find_diagnostics_py "${repo_dir}")" && command -v python3 >/dev/null 2>&1; then
+    python3 "${diag_py}" --mode status
+    return 0
+  fi
   echo "=== Gaming DNS Service Status ==="
   for svc in gaming-dns-iran gaming-dns-foreign gaming-dns-sni unbound dnsdist nginx x-ui; do
     if systemctl list-unit-files | grep -q "^${svc}\.service"; then
@@ -1043,6 +1204,21 @@ show_status() {
   fi
   if command -v ipset >/dev/null 2>&1 && ipset list dns_users >/dev/null 2>&1; then
     echo "  ipset dns_users count: $(ipset list dns_users | awk '/Number of entries:/{print $4}')"
+  fi
+}
+
+show_logs() {
+  local repo_dir="${1:-}"
+  local diag_py=""
+  if diag_py="$(find_diagnostics_py "${repo_dir}")" && command -v python3 >/dev/null 2>&1; then
+    python3 "${diag_py}" --mode logs --lines 40
+    return 0
+  fi
+  echo "=== GamingDns Setup Log (${SETUP_LOG}) ==="
+  if [[ -f "${SETUP_LOG}" ]]; then
+    tail -n 40 "${SETUP_LOG}" | redact_text
+  else
+    echo "  (no setup log entries yet)"
   fi
 }
 
@@ -1065,6 +1241,7 @@ main() {
       --uninstall)     action="uninstall"; shift ;;
       --both)          both=1; shift ;;
       --status)        action="status"; shift ;;
+      --logs)          action="logs"; shift ;;
       -h|--help)
         cat <<EOF
 Usage: sudo bash install.sh [option]
@@ -1075,7 +1252,8 @@ Usage: sudo bash install.sh [option]
   --disable                 Temporarily disable Gaming DNS & restore normal sub page
   --enable                  Re-enable Gaming DNS
   --uninstall [--both]      Remove Gaming DNS (local or both servers; x-ui.db untouched)
-  --status                  Inspect services, 3X-UI read-only settings & ipset
+  --status                  Services, ports, DNS health, 3X-UI read-only & recent errors
+  --logs                    View redacted setup log & recent service journal entries
 EOF
         exit 0
         ;;
@@ -1093,7 +1271,8 @@ EOF
     echo "  4) Disable                  (restore normal sub page)"
     echo "  5) Enable"
     echo "  6) Uninstall"
-    echo "  7) Status"
+    echo "  7) Status & DNS health"
+    echo "  8) Logs & error details"
     echo "  0) Exit"
     echo "----------------------------------------------------------"
     read -r -p "Select option: " opt </dev/tty
@@ -1105,6 +1284,7 @@ EOF
       5) action="enable" ;;
       6) action="uninstall" ;;
       7) action="status" ;;
+      8) action="logs" ;;
       0) exit 0 ;;
       *) echo "Invalid option!"; exit 1 ;;
     esac
@@ -1117,7 +1297,8 @@ EOF
     disable)   disable_service ;;
     enable)    enable_service "${repo_dir}" ;;
     uninstall) uninstall_service "${both}" ;;
-    status)    show_status ;;
+    status)    show_status "${repo_dir}" ;;
+    logs)      show_logs "${repo_dir}" ;;
   esac
 }
 

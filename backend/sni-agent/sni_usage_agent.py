@@ -246,16 +246,34 @@ def main() -> int:
             pass
 
     LOG.info("SNI usage agent tailing %s -> %s", cfg.nginx_usage_log, cfg.iran_agent_url)
+    warned_missing_log = False
     while not stop_event.wait(cfg.flush_interval_seconds):
+        if not Path(cfg.nginx_usage_log).is_file() and not warned_missing_log:
+            LOG.info(
+                "[E_LOG_MISSING] Waiting for %s (created on first proxied game connection).",
+                cfg.nginx_usage_log,
+            )
+            warned_missing_log = True
         try:
             fresh = tailer.read_new_usage()
+            if fresh:
+                warned_missing_log = False
             for ip_s, val in fresh.items():
                 pending[ip_s] = pending.get(ip_s, 0) + val
             if pending:
                 client.post_usage(pending)
                 pending.clear()
         except Exception as exc:
-            LOG.warning("Usage flush deferred: %s", exc)
+            low = str(exc).lower()
+            if "fingerprint" in low:
+                code = "E_TLS_PIN_MISMATCH"
+            elif "http 401" in low or "unauthorized" in low:
+                code = "E_HMAC_MISMATCH"
+            elif "http 403" in low or "peer_not_allowed" in low:
+                code = "E_PEER_BLOCKED"
+            else:
+                code = "E_IRAN_UNREACHABLE"
+            LOG.warning("[%s] Usage flush deferred: %s", code, exc)
 
     return 0
 

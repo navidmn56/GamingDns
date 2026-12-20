@@ -8,6 +8,7 @@ via HMAC-SHA256 authenticated HTTP endpoints and SQLite persistence.
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import hmac
 import ipaddress
@@ -1685,7 +1686,22 @@ def main() -> int:
         LOG.error("Configuration error: %s", exc)
         return 2
 
-    server = create_server(cfg)
+    try:
+        server = create_server(cfg)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            LOG.error(
+                "[E_PORT_CONFLICT] Port %d on %s is already in use. Run: ss -tulnp | grep ':%d'",
+                cfg.listen_port,
+                cfg.listen_host,
+                cfg.listen_port,
+            )
+            return 98
+        LOG.error("[E_SERVICE_START] Failed to bind %s:%d: %s", cfg.listen_host, cfg.listen_port, exc)
+        return 2
+    except ssl.SSLError as exc:
+        LOG.error("[E_TLS_CERT_INVALID] Failed loading TLS cert/key (%s): %s", cfg.ssl_cert_file, exc)
+        return 2
 
     def _shutdown_handler(signum: int, _frame: Any) -> None:
         LOG.info("Received signal %d, shutting down...", signum)

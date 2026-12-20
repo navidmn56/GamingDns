@@ -101,7 +101,8 @@ Run the installer with no arguments for the interactive menu, or use flags direc
 
 | Command | Action |
 |---|---|
-| `install.sh --status` | Show service states, read-only `x-ui.db` summary, and `ipset` count |
+| `install.sh --status` | Show services, ports, DNS health matrix, read-only `x-ui.db` & recent errors |
+| `install.sh --logs` | Show redacted `/var/log/gaming-dns/setup.log` & service journal entries |
 | `install.sh --disable` | Pause Gaming DNS and restore the normal subscription page |
 | `install.sh --enable` | Re-enable services and re-deploy the latest `index.html` |
 | `install.sh --uninstall` | Remove from the current server (`x-ui.db` untouched) |
@@ -119,6 +120,7 @@ Run the installer with no arguments for the interactive menu, or use flags direc
 | [`index.html`](index.html) | 3X-UI `velora` template (1-click IP register, 10 GB quota bar, 4-stage live test) |
 | [`backend/shared/gaming_domains.txt`](backend/shared/gaming_domains.txt) | Game/403 whitelist + `@direct` CDN bypasses |
 | [`backend/shared/render_dns_configs.py`](backend/shared/render_dns_configs.py) | Config generator (Unbound, dnsdist, Nginx stream, HTML toggle) |
+| [`backend/shared/diagnostics.py`](backend/shared/diagnostics.py) | Pre-flight port checks, read-only DB check, DNS health matrix & log viewer |
 | [`backend/iran-agent/iran_dns_agent.py`](backend/iran-agent/iran_dns_agent.py) | Iran `ipset`, quota, upstream prober & live DNS/SNI test agent |
 | [`backend/foreign-api/foreign_dns_api.py`](backend/foreign-api/foreign_dns_api.py) | Read-only `x-ui.db` validator & `/api/dns/*` backend |
 | [`backend/sni-agent/sni_usage_agent.py`](backend/sni-agent/sni_usage_agent.py) | Nginx stream usage log shipper for 10 GB quota enforcement |

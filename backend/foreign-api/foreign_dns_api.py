@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import hmac
 import http.client
@@ -851,16 +852,34 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
 
         if path == "/api/dns/health":
             db_ok = self.server.checker.is_readable()
+            xui_error = "" if db_ok else ("missing_db" if not Path(self.server.cfg.xui_db_path).is_file() else "unreadable_db")
             iran_ok = False
+            iran_error = ""
             try:
                 iran_resp = self.server.iran_client.health()
                 iran_ok = bool(iran_resp.get("ok"))
                 if isinstance(iran_resp.get("blocked_ips"), list):
                     self.server.update_dynamic_vpn_ips(iran_resp["blocked_ips"])
             except Exception as exc:
-                LOG.warning("Iran agent health check failed: %s", exc)
+                detail = str(getattr(exc, "detail", exc))
+                status = int(getattr(exc, "status", 0) or 0)
+                low = detail.lower()
+                if "fingerprint" in low:
+                    iran_error = "tls_pin_mismatch"
+                elif status == 401 or "unauthorized" in low:
+                    iran_error = "hmac_unauthorized"
+                elif status == 403 or "peer_not_allowed" in low:
+                    iran_error = "peer_blocked"
+                else:
+                    iran_error = "unreachable"
+                LOG.warning("[E_IRAN_%s] Iran agent health check failed: %s", iran_error.upper(), detail)
             status_code = HTTPStatus.OK if (db_ok and iran_ok) else HTTPStatus.SERVICE_UNAVAILABLE
-            self._send_json(status_code, {"ok": db_ok and iran_ok, "xui_db": db_ok, "iran_agent": iran_ok})
+            payload: dict[str, Any] = {"ok": db_ok and iran_ok, "xui_db": db_ok, "iran_agent": iran_ok}
+            if xui_error:
+                payload["xui_error"] = xui_error
+            if iran_error:
+                payload["iran_error"] = iran_error
+            self._send_json(status_code, payload)
             return
 
         if path == "/api/dns/status":
@@ -1395,7 +1414,28 @@ def main() -> int:
         LOG.error("Configuration error: %s", exc)
         return 2
 
-    server, worker = create_server(cfg)
+    if not Path(cfg.xui_db_path).is_file():
+        LOG.error(
+            "[E_XUI_MISSING] x-ui.db not found at %s. Verify Sanaei 3X-UI is installed on this server.",
+            cfg.xui_db_path,
+        )
+
+    try:
+        server, worker = create_server(cfg)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            LOG.error(
+                "[E_PORT_CONFLICT] Port %d on %s is already in use. Run: ss -tulnp | grep ':%d'",
+                cfg.listen_port,
+                cfg.listen_host,
+                cfg.listen_port,
+            )
+            return 98
+        LOG.error("[E_SERVICE_START] Failed to bind %s:%d: %s", cfg.listen_host, cfg.listen_port, exc)
+        return 2
+    except ssl.SSLError as exc:
+        LOG.error("[E_TLS_CERT_INVALID] Failed loading TLS cert/key (%s): %s", cfg.ssl_cert_file, exc)
+        return 2
     worker.start()
 
     def _shutdown_handler(signum: int, _frame: Any) -> None:
