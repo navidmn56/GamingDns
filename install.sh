@@ -223,9 +223,9 @@ setup_iran() {
   local detected_ip=""
   detected_ip="$(detect_public_ip || true)"
   if [[ "${interactive}" -eq 1 ]]; then
-    iran_ip="$(prompt_ipv4 "آی‌پی عمومی این سرور ایران" "${iran_ip:-${detected_ip}}")"
-    foreign_ip="$(prompt_ipv4 "آی‌پی عمومی سرور اصلی خارج (پنل سنایی 3X-UI)" "${foreign_ip}")"
-    sni_ip="$(prompt_ipv4 "آی‌پی سرور پروکسی گیمینگ (SNI Proxy؛ اگر همان سرور خارج است Enter بزنید)" "${sni_ip:-${foreign_ip}}")"
+    iran_ip="$(prompt_ipv4 "Public IP of this Iran server" "${iran_ip:-${detected_ip}}")"
+    foreign_ip="$(prompt_ipv4 "Public IP of the main foreign server (Sanaei 3X-UI panel)" "${foreign_ip}")"
+    sni_ip="$(prompt_ipv4 "Gaming proxy server IP (SNI Proxy; press Enter if it is the same as the foreign server)" "${sni_ip:-${foreign_ip}}")"
   else
     iran_ip="${iran_ip:-${detected_ip}}"
     if ! validate_ipv4 "${iran_ip}" || ! validate_ipv4 "${foreign_ip}"; then
@@ -401,19 +401,19 @@ PYEOF
     setup_tok="$(make_setup_token "https://${iran_ip}:${listen_port}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
     echo ""
     echo "===================================================================="
-    echo "  سرور ایران با موفقیت نصب و بررسی شد!"
+    echo "  Iran server installed and verified successfully!"
     echo "===================================================================="
-    echo "حالا روی سرور خارج (پنل سنایی 3X-UI) این دستور یک‌خطی را اجرا کنید:"
+    echo "Now run this one-line command on the foreign server (Sanaei 3X-UI panel):"
     echo ""
     echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-foreign \"${setup_tok}\""
     echo ""
     if [[ "${sni_ip}" != "${foreign_ip}" ]]; then
-      echo "و روی سرور پروکسی SNI (ترکیه/خارج) این دستور را اجرا کنید:"
+      echo "And run this command on the SNI proxy server (Turkey/foreign):"
       echo ""
       echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
       echo ""
     else
-      echo "نکته: چون آی‌پی SNI Proxy را همان سرور خارج زدید، اگر هنوز Nginx Stream :443 را نصب نکرده‌اید روی سرور خارج گزینه ۳ منو یا دستور زیر را نیز بزنید:"
+      echo "Note: Since you entered the foreign server's IP as the SNI Proxy IP, if Nginx Stream :443 is not installed yet, also select menu option 3 on the foreign server or run the command below:"
       echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
     fi
     echo "===================================================================="
@@ -467,9 +467,9 @@ setup_foreign() {
   local detected_ip=""
   detected_ip="$(detect_public_ip || true)"
   if [[ "${interactive}" -eq 1 ]]; then
-    foreign_ip="$(prompt_ipv4 "آی‌پی عمومی این سرور خارج (پنل سنایی 3X-UI)" "${foreign_ip:-${detected_ip}}")"
-    iran_ip="$(prompt_ipv4 "آی‌پی عمومی سرور ایران" "${iran_ip}")"
-    sni_ip="$(prompt_ipv4 "آی‌پی سرور پروکسی گیمینگ (SNI Proxy)" "${sni_ip:-${foreign_ip}}")"
+    foreign_ip="$(prompt_ipv4 "Public IP of this foreign server (Sanaei 3X-UI panel)" "${foreign_ip:-${detected_ip}}")"
+    iran_ip="$(prompt_ipv4 "Public IP of the Iran server" "${iran_ip}")"
+    sni_ip="$(prompt_ipv4 "Gaming proxy server IP (SNI Proxy)" "${sni_ip:-${foreign_ip}}")"
     iran_url="https://${iran_ip}:9853"
     api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   else
@@ -624,7 +624,7 @@ PYEOF
     setup_tok="$(make_setup_token "${iran_url}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
     echo ""
     echo "===================================================================="
-    echo "  سرور خارج آماده است! حالا روی سرور ایران این دستور یک‌خطی را بزنید:"
+    echo "  Foreign server is ready! Now run this one-line command on the Iran server:"
     echo ""
     echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-iran \"${setup_tok}\""
     echo "===================================================================="
@@ -644,10 +644,10 @@ setup_sni() {
     tls_fp="$(echo "${parsed}" | sed -n '3p')"
     iran_ip="$(echo "${parsed}" | sed -n '4p')"
   else
-    iran_ip="$(prompt_ipv4 "آی‌پی سرور ایران")"
+    iran_ip="$(prompt_ipv4 "Iran server IP")"
     iran_url="https://${iran_ip}:9853"
-    read -r -p "کلید مشترک API_SECRET: " api_secret </dev/tty
-    read -r -p "اثرانگشت TLS سرور ایران (اختیاری - Enter برای رد شدن): " tls_fp </dev/tty
+    read -r -p "Shared API_SECRET key: " api_secret </dev/tty
+    read -r -p "Iran server TLS fingerprint (optional - press Enter to skip): " tls_fp </dev/tty
   fi
 
   echo "[1/4] Installing Nginx + libnginx-mod-stream + python3..."
@@ -811,9 +811,9 @@ enable_service() {
 uninstall_service() {
   local both="${1:-0}"
   if [[ "${both}" -eq 0 && -t 0 ]]; then
-    echo "1) حذف فقط از همین سرور"
-    echo "2) حذف کامل از هر دو سرور (ایران + خارج)"
-    read -r -p "انتخاب کنید [1]: " choice </dev/tty
+    echo "1) Remove from this server only"
+    echo "2) Remove completely from both servers (Iran + foreign)"
+    read -r -p "Select [1]: " choice </dev/tty
     [[ "${choice}" == "2" ]] && both=1
   fi
 
@@ -909,7 +909,7 @@ main() {
       -h|--help)
         cat <<EOF
 Usage: sudo bash install.sh [option]
-  (no args)                 Interactive Persian menu
+  (no args)                 Interactive menu
   --setup-iran <TOKEN>      Configure Iran server from pairing token
   --setup-foreign <TOKEN>   Configure Foreign 3X-UI server from pairing token
   --setup-sni <TOKEN>       Configure SNI Proxy (:443 + 10GB meter)
@@ -926,18 +926,18 @@ EOF
 
   if [[ -z "${action}" ]]; then
     echo "=========================================================="
-    echo "        نصب و مدیریت جامع Gaming DNS + سنایی (3X-UI)"
+    echo "        Complete Gaming DNS + Sanaei (3X-UI) setup and management"
     echo "=========================================================="
-    echo "  1) راه‌اندازی سرور ایران (Unbound + dnsdist + ipset + Agent)"
-    echo "  2) راه‌اندازی سرور خارج — پنل سنایی 3X-UI (/etc/3x-ui/sub_templates/velora/)"
-    echo "  3) راه‌اندازی سرور پروکسی SNI گیمینگ (Nginx :443 + سهمیه ۱۰ گیگ)"
-    echo "  4) غیرفعال‌سازی موقت DNS گیمینگ (بازگشت صفحه ساب به حالت عادی)"
-    echo "  5) فعال‌سازی مجدد DNS گیمینگ"
-    echo "  6) حذف کامل سرویس (از این سرور یا هر دو سرور)"
-    echo "  7) بررسی وضعیت و تست کامل سرویس‌ها"
-    echo "  0) خروج"
+    echo "  1) Set up Iran server (Unbound + dnsdist + ipset + Agent)"
+    echo "  2) Set up foreign server - Sanaei 3X-UI panel (/etc/3x-ui/sub_templates/velora/)"
+    echo "  3) Set up gaming SNI proxy server (Nginx :443 + 10 GB quota)"
+    echo "  4) Temporarily disable Gaming DNS (restore the normal subscription page)"
+    echo "  5) Re-enable Gaming DNS"
+    echo "  6) Completely remove the service (from this server or both servers)"
+    echo "  7) Check status and run full service tests"
+    echo "  0) Exit"
     echo "----------------------------------------------------------"
-    read -r -p "شماره گزینه را وارد کنید: " opt </dev/tty
+    read -r -p "Enter an option number: " opt </dev/tty
     case "${opt}" in
       1) action="iran" ;;
       2) action="foreign" ;;
@@ -947,7 +947,7 @@ EOF
       6) action="uninstall" ;;
       7) action="status" ;;
       0) exit 0 ;;
-      *) echo "گزینه نامعتبر!"; exit 1 ;;
+      *) echo "Invalid option!"; exit 1 ;;
     esac
   fi
 
