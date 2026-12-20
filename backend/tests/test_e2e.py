@@ -405,9 +405,16 @@ def run_tests() -> None:
         foreign_thread.start()
 
         try:
-            # 1. Health endpoint + TLS pinning verification
+            # 1. Health endpoint + TLS pinning verification + strict read-only x-ui.db guard
             code, body = http_json("GET", f"{foreign_url}/api/dns/health")
             assert code == 200 and body["ok"] and body["xui_db"] and body["iran_agent"], (code, body)
+            with contextlib.closing(foreign_srv.checker._connect_ro()) as ro_conn:
+                ro_blocked = False
+                try:
+                    ro_conn.execute("CREATE TABLE should_fail (id INTEGER);")
+                except sqlite3.OperationalError:
+                    ro_blocked = True
+                assert ro_blocked, "Expected x-ui.db connection to reject writes"
 
             if openssl_bin:
                 bad_pin_client = foreign_dns_api.IranAgentClient(iran_url, secret, tls_fingerprint="0" * 64)

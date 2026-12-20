@@ -16,12 +16,12 @@ if [[ -n "${SCRIPT_PATH}" && -f "${SCRIPT_PATH}" ]]; then
 fi
 
 ensure_repo_sources() {
-  if [[ -n "${SCRIPT_DIR}" && -f "${SCRIPT_DIR}/backend/shared/render_dns_configs.py" ]]; then
+  if [[ -n "${SCRIPT_DIR}" && "${SCRIPT_DIR}" != "${SRC_DIR}" && -f "${SCRIPT_DIR}/backend/shared/render_dns_configs.py" ]]; then
     echo "${SCRIPT_DIR}"
     return 0
   fi
 
-  echo "[*] Repository files not beside installer; syncing from GitHub..." >&2
+  echo "[*] Syncing latest files from GitHub..." >&2
   if ! command -v git >/dev/null 2>&1; then
     if command -v apt-get >/dev/null 2>&1; then
       DEBIAN_FRONTEND=noninteractive apt-get update -qq
@@ -235,9 +235,9 @@ setup_iran() {
   local detected_ip=""
   detected_ip="$(detect_public_ip || true)"
   if [[ "${interactive}" -eq 1 ]]; then
-    iran_ip="$(prompt_ipv4 "Public IP of this Iran server" "${iran_ip:-${detected_ip}}")"
-    foreign_ip="$(prompt_ipv4 "Public IP of the main foreign server (Sanaei 3X-UI panel)" "${foreign_ip}")"
-    sni_ip="$(prompt_ipv4 "Gaming proxy server IP (SNI Proxy; press Enter if it is the same as the foreign server)" "${sni_ip:-${foreign_ip}}")"
+    iran_ip="$(prompt_ipv4 "Iran DNS server IP" "${iran_ip:-${detected_ip}}")"
+    foreign_ip="$(prompt_ipv4 "Foreign 3X-UI server IP" "${foreign_ip}")"
+    sni_ip="$(prompt_ipv4 "Destination SNI proxy IP" "${sni_ip}")"
   else
     iran_ip="${iran_ip:-${detected_ip}}"
     if ! validate_ipv4 "${iran_ip}" || ! validate_ipv4 "${foreign_ip}"; then
@@ -471,23 +471,15 @@ PYEOF
     local setup_tok
     setup_tok="$(make_setup_token "https://${iran_ip}:${listen_port}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
     echo ""
-    echo "===================================================================="
-    echo "  Iran server installed and verified successfully!"
-    echo "===================================================================="
-    echo "Now run this one-line command on the foreign server (Sanaei 3X-UI panel):"
+    echo "============================================================"
+    echo "  Iran DNS ready. Run next:"
     echo ""
-    echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-foreign \"${setup_tok}\""
+    echo "  [2] Foreign 3X-UI server (${foreign_ip}):"
+    echo "    bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-foreign \"${setup_tok}\""
     echo ""
-    if [[ "${sni_ip}" != "${foreign_ip}" ]]; then
-      echo "And run this command on the SNI proxy server (Turkey/foreign):"
-      echo ""
-      echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
-      echo ""
-    else
-      echo "Note: Since you entered the foreign server's IP as the SNI Proxy IP, if Nginx Stream :443 is not installed yet, also select menu option 3 on the foreign server or run the command below:"
-      echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
-    fi
-    echo "===================================================================="
+    echo "  [3] Destination SNI proxy server (${sni_ip}):"
+    echo "    bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
+    echo "============================================================"
   fi
 }
 
@@ -503,6 +495,7 @@ if not p.is_file():
     sys.exit(1)
 
 conn = sqlite3.connect(p.as_uri() + "?mode=ro", uri=True, timeout=5.0)
+conn.execute("PRAGMA query_only = ON;")
 try:
     inbounds = conn.execute("SELECT COUNT(*) FROM inbounds;").fetchone()[0]
     settings = dict(conn.execute("SELECT key, value FROM settings;").fetchall())
@@ -538,9 +531,9 @@ setup_foreign() {
   local detected_ip=""
   detected_ip="$(detect_public_ip || true)"
   if [[ "${interactive}" -eq 1 ]]; then
-    foreign_ip="$(prompt_ipv4 "Public IP of this foreign server (Sanaei 3X-UI panel)" "${foreign_ip:-${detected_ip}}")"
-    iran_ip="$(prompt_ipv4 "Public IP of the Iran server" "${iran_ip}")"
-    sni_ip="$(prompt_ipv4 "Gaming proxy server IP (SNI Proxy)" "${sni_ip:-${foreign_ip}}")"
+    foreign_ip="$(prompt_ipv4 "Foreign 3X-UI server IP" "${foreign_ip:-${detected_ip}}")"
+    iran_ip="$(prompt_ipv4 "Iran DNS server IP" "${iran_ip}")"
+    sni_ip="$(prompt_ipv4 "Destination SNI proxy IP" "${sni_ip}")"
     iran_url="https://${iran_ip}:9853"
     api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
   else
@@ -563,6 +556,7 @@ setup_foreign() {
 import os, sqlite3, sys
 from pathlib import Path
 conn = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+conn.execute("PRAGMA query_only = ON;")
 try:
     rows = dict(conn.execute("SELECT key, value FROM settings WHERE key IN ('subCertFile','subKeyFile','webCertFile','webKeyFile');").fetchall())
 finally:
@@ -628,6 +622,19 @@ PYEOF
     --api-port "${api_port_html}" \
     --output "${VELORA_HTML}"
   chmod 0644 "${VELORA_HTML}"
+  local html_ver
+  html_ver="$(python3 - "${repo_dir}/index.html" <<'PYEOF'
+import hashlib, sys
+from pathlib import Path
+print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()[:12])
+PYEOF
+)"
+  local src_rev="local"
+  if [[ -d "${repo_dir}/.git" ]] && command -v git >/dev/null 2>&1; then
+    src_rev="$(git -C "${repo_dir}" rev-parse --short HEAD 2>/dev/null || echo "local")"
+  fi
+  echo "  -> Deployed latest index.html (commit=${src_rev}, sha256=${html_ver}) to ${VELORA_HTML}"
+  echo "  -> x-ui.db untouched (read-only)."
 
   echo "[3/6] Installing Foreign DNS API..."
   install -d -m 0755 /opt/gaming-dns-foreign /etc/gaming-dns-foreign
@@ -704,11 +711,15 @@ PYEOF
     local setup_tok
     setup_tok="$(make_setup_token "${iran_url}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
     echo ""
-    echo "===================================================================="
-    echo "  Foreign server is ready! Now run this one-line command on the Iran server:"
+    echo "============================================================"
+    echo "  Foreign 3X-UI ready. Run next:"
     echo ""
-    echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-iran \"${setup_tok}\""
-    echo "===================================================================="
+    echo "  [1] Iran DNS server (${iran_ip}):"
+    echo "    bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-iran \"${setup_tok}\""
+    echo ""
+    echo "  [3] Destination SNI proxy server (${sni_ip}):"
+    echo "    bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
+    echo "============================================================"
   fi
 }
 
@@ -725,10 +736,10 @@ setup_sni() {
     tls_fp="$(echo "${parsed}" | sed -n '3p')"
     iran_ip="$(echo "${parsed}" | sed -n '4p')"
   else
-    iran_ip="$(prompt_ipv4 "Iran server IP")"
+    iran_ip="$(prompt_ipv4 "Iran DNS server IP")"
+    read -r -p "API_SECRET: " api_secret </dev/tty
+    read -r -p "Iran TLS fingerprint (optional): " tls_fp </dev/tty
     iran_url="https://${iran_ip}:9853"
-    read -r -p "Shared API_SECRET key: " api_secret </dev/tty
-    read -r -p "Iran server TLS fingerprint (optional - press Enter to skip): " tls_fp </dev/tty
   fi
 
   echo "[1/4] Installing Nginx + libnginx-mod-stream + python3..."
@@ -930,11 +941,24 @@ enable_service() {
       --api-port "${api_port_html}" \
       --output "${VELORA_HTML}"
     chmod 0644 "${VELORA_HTML}"
+    local html_ver
+    html_ver="$(python3 - "${repo_dir}/index.html" <<'PYEOF'
+import hashlib, sys
+from pathlib import Path
+print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest()[:12])
+PYEOF
+)"
+    local src_rev="local"
+    if [[ -d "${repo_dir}/.git" ]] && command -v git >/dev/null 2>&1; then
+      src_rev="$(git -C "${repo_dir}" rev-parse --short HEAD 2>/dev/null || echo "local")"
+    fi
+    echo "  -> Deployed latest index.html (commit=${src_rev}, sha256=${html_ver}) to ${VELORA_HTML}"
+    echo "  -> x-ui.db untouched (read-only)."
     systemctl enable --now gaming-dns-foreign.service
     systemctl restart gaming-dns-foreign.service
     sleep 1
     remote_iran_admin_call "/v1/admin/state" '{"enabled": true}' || true
-    echo "  -> Foreign API started & Gaming DNS enabled in ${VELORA_HTML}."
+    echo "  -> Foreign API started."
   fi
 
   if [[ -f /etc/gaming-dns-sni/config.env ]]; then
@@ -1061,18 +1085,18 @@ EOF
 
   if [[ -z "${action}" ]]; then
     echo "=========================================================="
-    echo "        Complete Gaming DNS + Sanaei (3X-UI) setup and management"
+    echo "  GamingDns - 3X-UI (read-only) Setup & Management"
     echo "=========================================================="
-    echo "  1) Set up Iran server (Unbound + dnsdist + ipset + Agent)"
-    echo "  2) Set up foreign server - Sanaei 3X-UI panel (/etc/3x-ui/sub_templates/velora/)"
-    echo "  3) Set up gaming SNI proxy server (Nginx :443 + 10 GB quota)"
-    echo "  4) Temporarily disable Gaming DNS (restore the normal subscription page)"
-    echo "  5) Re-enable Gaming DNS"
-    echo "  6) Completely remove the service (from this server or both servers)"
-    echo "  7) Check status and run full service tests"
+    echo "  1) Iran DNS server          (run first)"
+    echo "  2) Foreign 3X-UI server     (read-only x-ui.db + latest UI)"
+    echo "  3) Destination SNI proxy    (Nginx :443 + 10 GB meter)"
+    echo "  4) Disable                  (restore normal sub page)"
+    echo "  5) Enable"
+    echo "  6) Uninstall"
+    echo "  7) Status"
     echo "  0) Exit"
     echo "----------------------------------------------------------"
-    read -r -p "Enter an option number: " opt </dev/tty
+    read -r -p "Select option: " opt </dev/tty
     case "${opt}" in
       1) action="iran" ;;
       2) action="foreign" ;;

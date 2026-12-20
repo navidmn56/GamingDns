@@ -375,6 +375,7 @@ class XuiSubscriptionChecker:
             raise FileNotFoundError(f"x-ui.db not found at {self.db_path}")
         uri = p.resolve().as_uri() + "?mode=ro"
         conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+        conn.execute("PRAGMA query_only = ON;")
         conn.row_factory = sqlite3.Row
         return conn
 

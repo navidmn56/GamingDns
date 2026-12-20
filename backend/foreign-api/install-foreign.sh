@@ -108,6 +108,7 @@ from pathlib import Path
 
 db_path = Path(sys.argv[1]).resolve()
 conn = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=5.0)
+conn.execute("PRAGMA query_only = ON;")
 try:
     rows = dict(conn.execute(
         "SELECT key, value FROM settings WHERE key IN ('subCertFile','subKeyFile','webCertFile','webKeyFile');"
