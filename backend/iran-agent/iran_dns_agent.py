@@ -1,0 +1,1335 @@
+#!/usr/bin/env python3
+"""Iran Server Gaming DNS ipset Agent.
+
+Zero-dependency Python 3 service managing the `dns_users` ipset on the Iran server
+via HMAC-SHA256 authenticated HTTP endpoints and SQLite persistence.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import ipaddress
+import json
+import logging
+import os
+import random
+import re
+import shutil
+import signal
+import socket
+import sqlite3
+import ssl
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from dataclasses import dataclass
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+LOG = logging.getLogger("iran_dns_agent")
+
+DEFAULT_CONFIG_FILE = "/etc/gaming-dns-agent/config.env"
+MAX_BODY_BYTES = 64 * 1024
+HMAC_MAX_SKEW_SECONDS = 300
+IPSET_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,31}$")
+SUB_ID_RE = re.compile(r"^[^\s\x00-\x1f\x7f]{1,128}$")
+
+
+def parse_env_file(path: str) -> dict[str, str]:
+    values: dict[str, str] = {}
+    p = Path(path)
+    if not p.is_file():
+        return values
+    for raw_line in p.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        key = key.strip()
+        val = val.strip()
+        if len(val) >= 2 and ((val[0] == val[-1] == '"') or (val[0] == val[-1] == "'")):
+            val = val[1:-1]
+        values[key] = val
+    return values
+
+
+def normalize_ip_str(raw: str) -> str:
+    addr = ipaddress.ip_address(raw.strip())
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return str(addr.ipv4_mapped)
+    return str(addr)
+
+
+PUBLIC_DNS_RESOLVERS = frozenset({"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "9.9.9.10"})
+IPV4_TOKEN_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+
+
+def detect_unbound_target_ipv4s(conf_dir: str = "/etc/unbound/unbound.conf.d") -> set[str]:
+    """Extract target IPv4 addresses (e.g. SNI proxy backend) from Unbound local-data/redirect rules."""
+    found: set[str] = set()
+    if not conf_dir:
+        return found
+    d = Path(conf_dir)
+    if not d.is_dir():
+        return found
+    for conf_file in sorted(d.glob("*.conf")):
+        try:
+            text = conf_file.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            continue
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            low = line.lower()
+            if "local-data" not in low and "redirect" not in low:
+                continue
+            for match in IPV4_TOKEN_RE.findall(line):
+                try:
+                    addr = ipaddress.IPv4Address(match)
+                except ValueError:
+                    continue
+                if (
+                    addr.is_global
+                    and not addr.is_private
+                    and not addr.is_loopback
+                    and not addr.is_multicast
+                    and not addr.is_reserved
+                    and not addr.is_link_local
+                    and not addr.is_unspecified
+                    and str(addr) not in PUBLIC_DNS_RESOLVERS
+                ):
+                    found.add(str(addr))
+    return found
+
+
+def detect_local_public_ipv4s() -> set[str]:
+    """Return this machine's own global IPv4 addresses (detected live, never hardcoded)."""
+    found: set[str] = set()
+    candidates: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            candidates.append(info[4][0])
+    except Exception:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(0.5)
+            s.connect(("1.1.1.1", 80))
+            candidates.append(s.getsockname()[0])
+    except Exception:
+        pass
+    for cand in candidates:
+        try:
+            addr = ipaddress.IPv4Address(cand)
+        except ValueError:
+            continue
+        if addr.is_global and not addr.is_private and not addr.is_loopback:
+            found.add(str(addr))
+    return found
+
+
+def parse_ip_set(csv_text: str) -> set[str]:
+    result: set[str] = set()
+    for part in csv_text.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        try:
+            result.add(normalize_ip_str(item))
+        except ValueError:
+            LOG.warning("Ignoring invalid IP in configuration: %r", item)
+    return result
+
+
+@dataclass(frozen=True)
+class AgentConfig:
+    listen_host: str
+    listen_port: int
+    api_secret: str
+    allowed_foreign_ips: frozenset[str]
+    ipset_name: str
+    db_path: str
+    max_ips_per_sub: int
+    persist_ipset_file: str
+    dry_run_ipset: bool
+    blocked_ips: frozenset[str]
+    ssl_cert_file: str = ""
+    ssl_key_file: str = ""
+    dns_quota_bytes: int = 10 * 1024 * 1024 * 1024
+    sni_proxy_ip: str = ""
+    dns_test_host: str = "127.0.0.1"
+    dns_test_port: int = 53
+    sni_test_port: int = 443
+    test_game_domain: str = "ea.com"
+    test_direct_domain: str = "google.com"
+
+    @classmethod
+    def load(cls, config_file: str | None = None) -> "AgentConfig":
+        env_path = config_file or os.environ.get("CONFIG_FILE", DEFAULT_CONFIG_FILE)
+        file_cfg = parse_env_file(env_path)
+
+        def get(key: str, default: str = "") -> str:
+            if key in os.environ:
+                return os.environ[key]
+            return file_cfg.get(key, default)
+
+        listen_host = get("LISTEN_HOST", "0.0.0.0").strip() or "0.0.0.0"
+        listen_port = int(get("LISTEN_PORT", "9853"))
+        api_secret = get("API_SECRET", "").strip()
+        if len(api_secret) < 16:
+            raise ValueError("API_SECRET must be set and at least 16 characters long")
+
+        ipset_name = get("IPSET_NAME", "dns_users").strip()
+        if not IPSET_NAME_RE.fullmatch(ipset_name):
+            raise ValueError(f"Invalid IPSET_NAME: {ipset_name!r}")
+
+        max_ips_raw = int(get("MAX_IPS_PER_SUB", "2"))
+        max_ips_per_sub = max(1, min(10, max_ips_raw))
+
+        dry_run_raw = get("DRY_RUN_IPSET", "0").strip().lower()
+        dry_run_ipset = dry_run_raw in ("1", "true", "yes", "on")
+
+        allowed_foreign_ips = frozenset(parse_ip_set(get("ALLOWED_FOREIGN_IPS", "")))
+        unbound_dir = get("UNBOUND_CONF_DIR", "/etc/unbound/unbound.conf.d").strip()
+        unbound_targets = detect_unbound_target_ipv4s(unbound_dir)
+
+        sni_proxy_ip = get("SNI_PROXY_IP", "").strip()
+        if sni_proxy_ip:
+            try:
+                sni_proxy_ip = str(ipaddress.IPv4Address(sni_proxy_ip))
+            except ValueError:
+                sni_proxy_ip = ""
+        elif unbound_targets:
+            sni_proxy_ip = sorted(unbound_targets)[0]
+
+        # Nothing is hardcoded: the agent's own public IPs are detected at startup,
+        # the foreign server (the only allowed caller) and Unbound SNI target are
+        # never customer IPs, and extra IPs can be added via BLOCKED_IPS.
+        blocked = parse_ip_set(get("BLOCKED_IPS", ""))
+        blocked.update(allowed_foreign_ips)
+        blocked.update(detect_local_public_ipv4s())
+        blocked.update(unbound_targets)
+        if sni_proxy_ip:
+            blocked.add(sni_proxy_ip)
+        blocked_ips = frozenset(blocked)
+
+        raw_quota_bytes = get("DNS_QUOTA_BYTES", "").strip()
+        if raw_quota_bytes:
+            dns_quota_bytes = max(1, int(raw_quota_bytes))
+        else:
+            dns_quota_bytes = max(1, int(float(get("DNS_QUOTA_GB", "10")) * (1024 ** 3)))
+
+        return cls(
+            listen_host=listen_host,
+            listen_port=listen_port,
+            api_secret=api_secret,
+            allowed_foreign_ips=allowed_foreign_ips,
+            ipset_name=ipset_name,
+            db_path=get("DB_PATH", "/var/lib/gaming-dns-agent/state.db").strip(),
+            max_ips_per_sub=max_ips_per_sub,
+            persist_ipset_file=get("PERSIST_IPSET_FILE", "/etc/iptables/ipsets").strip(),
+            dry_run_ipset=dry_run_ipset,
+            blocked_ips=blocked_ips,
+            ssl_cert_file=get("SSL_CERT_FILE", "").strip(),
+            ssl_key_file=get("SSL_KEY_FILE", "").strip(),
+            dns_quota_bytes=dns_quota_bytes,
+            sni_proxy_ip=sni_proxy_ip,
+            dns_test_host=get("DNS_TEST_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            dns_test_port=int(get("DNS_TEST_PORT", "53")),
+            sni_test_port=int(get("SNI_TEST_PORT", "443")),
+            test_game_domain=get("TEST_GAME_DOMAIN", "ea.com").strip() or "ea.com",
+            test_direct_domain=get("TEST_DIRECT_DOMAIN", "google.com").strip() or "google.com",
+        )
+
+
+def validate_sub_id(sub_id: Any) -> str:
+    if not isinstance(sub_id, str):
+        raise ValueError("sub_id must be a string")
+    cleaned = sub_id.strip()
+    if not SUB_ID_RE.fullmatch(cleaned):
+        raise ValueError("Invalid sub_id format")
+    return cleaned
+
+
+def validate_customer_ipv4(ip_str: Any, blocked_ips: frozenset[str] | set[str]) -> str:
+    if not isinstance(ip_str, str):
+        raise ValueError("ip must be a string")
+    cleaned = ip_str.strip()
+    try:
+        addr = ipaddress.IPv4Address(cleaned)
+    except ValueError as exc:
+        raise ValueError("Invalid IPv4 address") from exc
+
+    if not (
+        addr.is_global
+        and not addr.is_multicast
+        and not addr.is_unspecified
+        and not addr.is_loopback
+        and not addr.is_private
+        and not addr.is_link_local
+        and not addr.is_reserved
+    ):
+        raise ValueError("Only public routable IPv4 addresses are allowed")
+
+    normalized = str(addr)
+    if normalized in blocked_ips:
+        raise ValueError("Server/VPN IP cannot be registered as customer IP")
+    return normalized
+
+
+def compute_hmac_signature(
+    secret: str,
+    timestamp: int,
+    method: str,
+    path_with_query: str,
+    body_bytes: bytes,
+) -> str:
+    body_text = body_bytes.decode("utf-8")
+    canonical = f"{timestamp}.{method.upper()}.{path_with_query}.{body_text}"
+    return hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def verify_hmac(
+    secret: str,
+    method: str,
+    path_with_query: str,
+    body_bytes: bytes,
+    timestamp_header: str | None,
+    signature_header: str | None,
+    now_ts: int | None = None,
+) -> tuple[bool, str]:
+    if not timestamp_header or not signature_header:
+        return False, "Missing HMAC authentication headers"
+    try:
+        ts = int(timestamp_header.strip())
+    except ValueError:
+        return False, "Invalid X-Timestamp header"
+
+    current = int(time.time()) if now_ts is None else now_ts
+    if abs(current - ts) > HMAC_MAX_SKEW_SECONDS:
+        return False, "HMAC timestamp expired"
+
+    try:
+        expected = compute_hmac_signature(secret, ts, method, path_with_query, body_bytes)
+    except UnicodeDecodeError:
+        return False, "Request body must be UTF-8"
+
+    provided = signature_header.strip().lower()
+    if not hmac.compare_digest(expected, provided):
+        return False, "Invalid HMAC signature"
+    return True, "ok"
+
+
+class IpsetController:
+    """Manages Linux ipset membership safely without shell interpolation."""
+
+    def __init__(self, set_name: str, persist_file: str, dry_run: bool = False) -> None:
+        self.set_name = set_name
+        self.persist_file = persist_file
+        self.dry_run = dry_run
+        self._ipset_bin = shutil.which("ipset") or "/usr/sbin/ipset"
+        self._lock = threading.Lock()
+        self._persist_timer: threading.Timer | None = None
+        self.dry_run_ips: set[str] = set()
+
+    def _run_ipset(self, args: list[str], ignore_not_in_set: bool = False) -> None:
+        cmd = [self._ipset_bin, *args]
+        proc = subprocess.run(cmd, shell=False, capture_output=True, text=True, timeout=5)
+        if proc.returncode == 0:
+            return
+        stderr_lower = (proc.stderr or "").lower()
+        if ignore_not_in_set and ("not in set" in stderr_lower or "cannot find" in stderr_lower):
+            return
+        raise RuntimeError(f"ipset failed ({' '.join(cmd)}): {proc.stderr.strip() or proc.stdout.strip()}")
+
+    def ensure_set(self) -> None:
+        with self._lock:
+            if self.dry_run:
+                LOG.debug("[DRY_RUN] ipset create %s hash:ip -exist", self.set_name)
+                return
+            self._run_ipset(["create", self.set_name, "hash:ip", "-exist"])
+
+    def add_ip(self, ip: str) -> None:
+        with self._lock:
+            if self.dry_run:
+                self.dry_run_ips.add(ip)
+                LOG.debug("[DRY_RUN] ipset add %s %s -exist", self.set_name, ip)
+                return
+            self._run_ipset(["add", self.set_name, ip, "-exist"])
+
+    def del_ip(self, ip: str) -> None:
+        with self._lock:
+            if self.dry_run:
+                self.dry_run_ips.discard(ip)
+                LOG.debug("[DRY_RUN] ipset del %s %s", self.set_name, ip)
+                return
+            self._run_ipset(["del", self.set_name, ip], ignore_not_in_set=True)
+
+    def test_ip(self, ip: str) -> bool:
+        with self._lock:
+            if self.dry_run:
+                return ip in self.dry_run_ips
+            proc = subprocess.run(
+                [self._ipset_bin, "test", self.set_name, ip],
+                shell=False,
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            return proc.returncode == 0
+
+    def flush_set(self) -> None:
+        with self._lock:
+            if self.dry_run:
+                self.dry_run_ips.clear()
+                return
+            self.ensure_set()
+            self._run_ipset(["flush", self.set_name])
+
+    def rehydrate(self, ips: list[str]) -> None:
+        self.ensure_set()
+        for ip in ips:
+            self.add_ip(ip)
+        LOG.info("Rehydrated %d IPs into ipset %s", len(ips), self.set_name)
+
+    def schedule_persist(self, delay_seconds: float = 5.0) -> None:
+        if self.dry_run or not self.persist_file:
+            return
+        parent = Path(self.persist_file).parent
+        if not parent.is_dir():
+            return
+        with self._lock:
+            if self._persist_timer is not None:
+                self._persist_timer.cancel()
+            timer = threading.Timer(delay_seconds, self._persist_now)
+            timer.daemon = True
+            self._persist_timer = timer
+            timer.start()
+
+    def _persist_now(self) -> None:
+        with self._lock:
+            self._persist_timer = None
+            if self.dry_run or not self.persist_file:
+                return
+            target = Path(self.persist_file)
+            if not target.parent.is_dir():
+                return
+            try:
+                proc = subprocess.run(
+                    [self._ipset_bin, "save"],
+                    shell=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                if proc.returncode != 0:
+                    LOG.warning("ipset save failed: %s", proc.stderr.strip())
+                    return
+                tmp_path = target.with_name(f".{target.name}.tmp.{os.getpid()}")
+                tmp_path.write_text(proc.stdout, encoding="utf-8")
+                os.replace(tmp_path, target)
+            except Exception as exc:
+                LOG.warning("Failed to persist ipset to %s: %s", self.persist_file, exc)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._persist_timer is not None:
+                self._persist_timer.cancel()
+                self._persist_timer = None
+
+
+class IpsetStateStore:
+    """Thread-safe SQLite + ipset state manager."""
+
+    def __init__(self, cfg: AgentConfig, ipset_ctrl: IpsetController) -> None:
+        self.cfg = cfg
+        self.ipset = ipset_ctrl
+        self._lock = threading.RLock()
+        db_file = Path(cfg.db_path)
+        db_file.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(str(db_file), check_same_thread=False, timeout=10.0)
+        self._conn.row_factory = sqlite3.Row
+        self._seq_counter = 0
+        self._uninstalling = False
+        self._init_schema()
+        if self.is_service_enabled():
+            self.ipset.rehydrate(self.get_all_distinct_ips())
+        else:
+            self.ipset.flush_set()
+
+    def _init_schema(self) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sub_ips (
+                    sub_id TEXT NOT NULL,
+                    ip TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT 'auto',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (sub_id, ip)
+                );
+                """
+            )
+            # Track monotonic sequence inside updated_ns so same-second registrations keep deterministic order.
+            cols = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(sub_ips);").fetchall()
+            }
+            if "updated_ns" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE sub_ips ADD COLUMN updated_ns INTEGER NOT NULL DEFAULT 0;"
+                )
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_sub_ips_ip ON sub_ips(ip);")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sub_ips_updated ON sub_ips(sub_id, updated_at, updated_ns);"
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sub_usage (
+                    sub_id TEXT PRIMARY KEY,
+                    used_bytes INTEGER NOT NULL DEFAULT 0,
+                    quota_bytes INTEGER NOT NULL,
+                    cycle_anchor INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL
+                );
+                """
+            )
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS agent_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO agent_meta (key, value) VALUES ('service_enabled', '1');"
+            )
+
+    def is_service_enabled(self) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM agent_meta WHERE key = 'service_enabled';"
+            ).fetchone()
+            return (str(row["value"]) == "1") if row else True
+
+    def set_service_enabled(self, enabled: bool) -> bool:
+        val = "1" if enabled else "0"
+        with self._lock:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO agent_meta (key, value) VALUES ('service_enabled', ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+                    """,
+                    (val,),
+                )
+            if enabled:
+                self.ipset.rehydrate(self.get_all_distinct_ips())
+            else:
+                self.ipset.flush_set()
+            self.ipset.schedule_persist()
+        return enabled
+
+    def sync_cycle_and_get_usage(self, sub_id: str, cycle_anchor: int = 0) -> dict[str, Any]:
+        cleaned_sub = validate_sub_id(sub_id)
+        anchor = max(0, int(cycle_anchor or 0))
+        now_sec = int(time.time())
+        with self._lock:
+            with self._conn:
+                row = self._conn.execute(
+                    "SELECT used_bytes, quota_bytes, cycle_anchor FROM sub_usage WHERE sub_id = ?;",
+                    (cleaned_sub,),
+                ).fetchone()
+                if row is None:
+                    self._conn.execute(
+                        """
+                        INSERT INTO sub_usage (sub_id, used_bytes, quota_bytes, cycle_anchor, updated_at)
+                        VALUES (?, 0, ?, ?, ?);
+                        """,
+                        (cleaned_sub, self.cfg.dns_quota_bytes, anchor, now_sec),
+                    )
+                    used_bytes = 0
+                    quota_bytes = self.cfg.dns_quota_bytes
+                    cur_anchor = anchor
+                else:
+                    used_bytes = int(row["used_bytes"])
+                    quota_bytes = int(row["quota_bytes"])
+                    cur_anchor = int(row["cycle_anchor"])
+                    if anchor > 0 and cur_anchor > 0 and anchor > cur_anchor:
+                        # Subscription was renewed in 3X-UI: reset DNS 10 GB counter for new cycle.
+                        used_bytes = 0
+                        cur_anchor = anchor
+                        self._conn.execute(
+                            """
+                            UPDATE sub_usage
+                            SET used_bytes = 0, quota_bytes = ?, cycle_anchor = ?, updated_at = ?
+                            WHERE sub_id = ?;
+                            """,
+                            (self.cfg.dns_quota_bytes, cur_anchor, now_sec, cleaned_sub),
+                        )
+                        quota_bytes = self.cfg.dns_quota_bytes
+                    elif anchor > 0 and cur_anchor == 0:
+                        cur_anchor = anchor
+                        self._conn.execute(
+                            "UPDATE sub_usage SET cycle_anchor = ?, updated_at = ? WHERE sub_id = ?;",
+                            (cur_anchor, now_sec, cleaned_sub),
+                        )
+
+            return {
+                "used_bytes": used_bytes,
+                "quota_bytes": quota_bytes,
+                "cycle_anchor": cur_anchor,
+                "quota_exceeded": used_bytes >= quota_bytes,
+            }
+
+    def record_usage(self, ip_bytes: dict[str, Any]) -> dict[str, Any]:
+        cleaned_items: list[tuple[str, int]] = []
+        for raw_ip, raw_delta in ip_bytes.items():
+            try:
+                ip_norm = str(ipaddress.IPv4Address(str(raw_ip).strip()))
+                delta = int(raw_delta)
+            except (ValueError, TypeError):
+                continue
+            if delta > 0:
+                cleaned_items.append((ip_norm, delta))
+
+        if not cleaned_items:
+            return {"ok": True, "evicted_subs": [], "removed_ips": [], "uninstalling": self._uninstalling}
+
+        now_sec = int(time.time())
+        with self._lock:
+            newly_exceeded: set[str] = set()
+            evicted_subs: list[str] = []
+            ips_to_del_from_set: list[str] = []
+
+            with self._conn:
+                for ip_norm, delta in cleaned_items:
+                    owners = [
+                        str(r["sub_id"])
+                        for r in self._conn.execute(
+                            "SELECT sub_id FROM sub_ips WHERE ip = ?;",
+                            (ip_norm,),
+                        ).fetchall()
+                    ]
+                    if not owners:
+                        continue
+                    per_owner = max(1, delta // len(owners))
+                    for owner in owners:
+                        self._conn.execute(
+                            """
+                            INSERT OR IGNORE INTO sub_usage
+                                (sub_id, used_bytes, quota_bytes, cycle_anchor, updated_at)
+                            VALUES (?, 0, ?, 0, ?);
+                            """,
+                            (owner, self.cfg.dns_quota_bytes, now_sec),
+                        )
+                        self._conn.execute(
+                            "UPDATE sub_usage SET used_bytes = used_bytes + ?, updated_at = ? WHERE sub_id = ?;",
+                            (per_owner, now_sec, owner),
+                        )
+                        row = self._conn.execute(
+                            "SELECT used_bytes, quota_bytes FROM sub_usage WHERE sub_id = ?;",
+                            (owner,),
+                        ).fetchone()
+                        if row and int(row["used_bytes"]) >= int(row["quota_bytes"]):
+                            newly_exceeded.add(owner)
+
+                candidate_ips: set[str] = set()
+                for sub_id in sorted(newly_exceeded):
+                    ip_rows = self._conn.execute(
+                        "SELECT ip FROM sub_ips WHERE sub_id = ?;",
+                        (sub_id,),
+                    ).fetchall()
+                    if ip_rows:
+                        evicted_subs.append(sub_id)
+                        for r in ip_rows:
+                            candidate_ips.add(str(r["ip"]))
+                        self._conn.execute("DELETE FROM sub_ips WHERE sub_id = ?;", (sub_id,))
+
+                for old_ip in sorted(candidate_ips):
+                    if self._ip_ref_count(old_ip) == 0:
+                        ips_to_del_from_set.append(old_ip)
+
+            for dead_ip in ips_to_del_from_set:
+                self.ipset.del_ip(dead_ip)
+
+            if ips_to_del_from_set:
+                self.ipset.schedule_persist()
+
+            return {
+                "ok": True,
+                "evicted_subs": evicted_subs,
+                "removed_ips": ips_to_del_from_set,
+                "uninstalling": self._uninstalling,
+            }
+
+    def close(self) -> None:
+        with self._lock:
+            self.ipset.close()
+            self._conn.close()
+
+    def _next_stamp(self) -> tuple[int, int]:
+        now_sec = int(time.time())
+        self._seq_counter += 1
+        now_ns = time.time_ns() + self._seq_counter
+        return now_sec, now_ns
+
+    def get_all_distinct_ips(self) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT DISTINCT ip FROM sub_ips ORDER BY ip ASC;").fetchall()
+            return [str(r["ip"]) for r in rows]
+
+    def get_tracked_sub_count(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COUNT(DISTINCT sub_id) AS cnt FROM sub_ips;").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def list_subs(self) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT DISTINCT sub_id FROM sub_ips ORDER BY sub_id ASC;").fetchall()
+            return [str(r["sub_id"]) for r in rows]
+
+    def get_sub_ips(self, sub_id: str) -> list[dict[str, Any]]:
+        cleaned_sub = validate_sub_id(sub_id)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT ip, label, updated_at
+                FROM sub_ips
+                WHERE sub_id = ?
+                ORDER BY updated_at DESC, updated_ns DESC, ip ASC;
+                """,
+                (cleaned_sub,),
+            ).fetchall()
+            return [
+                {"ip": str(r["ip"]), "label": str(r["label"]), "updated_at": int(r["updated_at"])}
+                for r in rows
+            ]
+
+    def _ip_ref_count(self, ip: str) -> int:
+        row = self._conn.execute("SELECT COUNT(*) AS cnt FROM sub_ips WHERE ip = ?;", (ip,)).fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def register_ip(
+        self,
+        sub_id: str,
+        ip: str,
+        label: str = "auto",
+        max_ips: int | None = None,
+        cycle_anchor: int = 0,
+    ) -> dict[str, Any]:
+        cleaned_sub = validate_sub_id(sub_id)
+        cleaned_ip = validate_customer_ipv4(ip, self.cfg.blocked_ips)
+        cleaned_label = "manual" if str(label).strip().lower() == "manual" else "auto"
+        effective_max = self.cfg.max_ips_per_sub if max_ips is None else max(1, min(10, int(max_ips)))
+
+        with self._lock:
+            if not self.is_service_enabled():
+                raise PermissionError("service_disabled")
+            usage = self.sync_cycle_and_get_usage(cleaned_sub, cycle_anchor=cycle_anchor)
+            if usage["quota_exceeded"]:
+                raise PermissionError("dns_quota_exceeded")
+
+            now_sec, now_ns = self._next_stamp()
+            evicted_ips: list[str] = []
+            ips_to_del_from_set: list[str] = []
+
+            self.ipset.ensure_set()
+            self.ipset.add_ip(cleaned_ip)
+
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO sub_ips (sub_id, ip, label, created_at, updated_at, updated_ns)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(sub_id, ip) DO UPDATE SET
+                        label = excluded.label,
+                        updated_at = excluded.updated_at,
+                        updated_ns = excluded.updated_ns;
+                    """,
+                    (cleaned_sub, cleaned_ip, cleaned_label, now_sec, now_sec, now_ns),
+                )
+                rows = self._conn.execute(
+                    """
+                    SELECT ip
+                    FROM sub_ips
+                    WHERE sub_id = ?
+                    ORDER BY updated_at DESC, updated_ns DESC, ip ASC;
+                    """,
+                    (cleaned_sub,),
+                ).fetchall()
+
+                if len(rows) > effective_max:
+                    excess = [str(r["ip"]) for r in rows[effective_max:]]
+                    for old_ip in excess:
+                        self._conn.execute(
+                            "DELETE FROM sub_ips WHERE sub_id = ? AND ip = ?;",
+                            (cleaned_sub, old_ip),
+                        )
+                        evicted_ips.append(old_ip)
+                        if self._ip_ref_count(old_ip) == 0:
+                            ips_to_del_from_set.append(old_ip)
+
+            for dead_ip in ips_to_del_from_set:
+                self.ipset.del_ip(dead_ip)
+
+            self.ipset.schedule_persist()
+            current_ips = self.get_sub_ips(cleaned_sub)
+            return {
+                "ok": True,
+                "registered_ip": cleaned_ip,
+                "evicted_ips": evicted_ips,
+                "ips": current_ips,
+                "max_ips": effective_max,
+                "used_bytes": usage["used_bytes"],
+                "quota_bytes": usage["quota_bytes"],
+                "quota_exceeded": usage["quota_exceeded"],
+                "service_enabled": True,
+            }
+
+    def remove_ip(self, sub_id: str, ip: str = "*") -> dict[str, Any]:
+        cleaned_sub = validate_sub_id(sub_id)
+        target_ip = (ip or "*").strip()
+        if target_ip != "*":
+            target_ip = str(ipaddress.IPv4Address(target_ip))
+
+        with self._lock:
+            removed_ips: list[str] = []
+            ips_to_del_from_set: list[str] = []
+
+            with self._conn:
+                if target_ip == "*":
+                    rows = self._conn.execute(
+                        "SELECT ip FROM sub_ips WHERE sub_id = ?;",
+                        (cleaned_sub,),
+                    ).fetchall()
+                    removed_ips = [str(r["ip"]) for r in rows]
+                    self._conn.execute("DELETE FROM sub_ips WHERE sub_id = ?;", (cleaned_sub,))
+                else:
+                    cur = self._conn.execute(
+                        "DELETE FROM sub_ips WHERE sub_id = ? AND ip = ?;",
+                        (cleaned_sub, target_ip),
+                    )
+                    if cur.rowcount > 0:
+                        removed_ips = [target_ip]
+
+                for old_ip in removed_ips:
+                    if self._ip_ref_count(old_ip) == 0:
+                        ips_to_del_from_set.append(old_ip)
+
+            for dead_ip in ips_to_del_from_set:
+                self.ipset.del_ip(dead_ip)
+
+            if removed_ips:
+                self.ipset.schedule_persist()
+
+            return {
+                "ok": True,
+                "removed_ips": removed_ips,
+                "ips": self.get_sub_ips(cleaned_sub),
+            }
+
+    def revoke_batch(self, sub_ids: list[str]) -> dict[str, Any]:
+        cleaned_subs: list[str] = []
+        for item in sub_ids:
+            try:
+                cleaned_subs.append(validate_sub_id(item))
+            except ValueError:
+                continue
+
+        if not cleaned_subs:
+            return {"ok": True, "revoked_subs": 0, "removed_ips": []}
+
+        with self._lock:
+            candidate_ips: set[str] = set()
+            revoked_count = 0
+            ips_to_del_from_set: list[str] = []
+
+            with self._conn:
+                for sub in cleaned_subs:
+                    rows = self._conn.execute(
+                        "SELECT ip FROM sub_ips WHERE sub_id = ?;",
+                        (sub,),
+                    ).fetchall()
+                    if rows:
+                        revoked_count += 1
+                        for r in rows:
+                            candidate_ips.add(str(r["ip"]))
+                        self._conn.execute("DELETE FROM sub_ips WHERE sub_id = ?;", (sub,))
+
+                for ip in sorted(candidate_ips):
+                    if self._ip_ref_count(ip) == 0:
+                        ips_to_del_from_set.append(ip)
+
+            for dead_ip in ips_to_del_from_set:
+                self.ipset.del_ip(dead_ip)
+
+            if ips_to_del_from_set:
+                self.ipset.schedule_persist()
+
+            return {
+                "ok": True,
+                "revoked_subs": revoked_count,
+                "removed_ips": ips_to_del_from_set,
+            }
+
+
+def _skip_dns_name(buf: bytes, offset: int) -> int:
+    while offset < len(buf):
+        length = buf[offset]
+        if length == 0:
+            return offset + 1
+        if (length & 0xC0) == 0xC0:
+            return offset + 2
+        offset += 1 + length
+    raise ValueError("Truncated DNS name")
+
+
+def udp_dns_query_a(host: str, port: int, qname: str, timeout: float = 2.5) -> tuple[list[str], float]:
+    """Perform a raw RFC 1035 UDP A query and return (ipv4_list, elapsed_ms)."""
+    txid = random.randint(0, 65535)
+    labels = [part.encode("ascii") for part in qname.strip(".").split(".") if part]
+    question = b"".join(bytes([len(lbl)]) + lbl for lbl in labels) + b"\x00" + struct.pack("!HH", 1, 1)
+    packet = struct.pack("!HHHHHH", txid, 0x0100, 1, 0, 0, 0) + question
+
+    t0 = time.perf_counter()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(timeout)
+        sock.sendto(packet, (host, port))
+        resp, _ = sock.recvfrom(4096)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+
+    if len(resp) < 12:
+        return [], elapsed_ms
+    r_txid, _flags, qdcount, ancount, _nscount, _arcount = struct.unpack("!HHHHHH", resp[:12])
+    if r_txid != txid:
+        return [], elapsed_ms
+
+    offset = 12
+    for _ in range(qdcount):
+        offset = _skip_dns_name(resp, offset) + 4
+
+    ips: list[str] = []
+    for _ in range(ancount):
+        if offset >= len(resp):
+            break
+        offset = _skip_dns_name(resp, offset)
+        if offset + 10 > len(resp):
+            break
+        rtype, rclass, _ttl, rdlength = struct.unpack("!HHIH", resp[offset : offset + 10])
+        offset += 10
+        rdata = resp[offset : offset + rdlength]
+        offset += rdlength
+        if rtype == 1 and rclass == 1 and rdlength == 4 and len(rdata) == 4:
+            ips.append(socket.inet_ntoa(rdata))
+    return ips, elapsed_ms
+
+
+def probe_sni_proxy_tls(sni_ip: str, port: int, server_name: str, timeout: float = 3.0) -> tuple[bool, float, str]:
+    """Perform a live TCP + TLS ClientHello probe to the SNI proxy backend."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    t0 = time.perf_counter()
+    try:
+        with socket.create_connection((sni_ip, port), timeout=timeout) as raw_sock:
+            raw_sock.settimeout(timeout)
+            with ctx.wrap_socket(raw_sock, server_hostname=server_name) as tls_sock:
+                tls_sock.version()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        return True, elapsed_ms, "ok"
+    except Exception as exc:
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        return False, elapsed_ms, str(exc)
+
+
+class IranAgentHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, server_address: tuple[str, int], handler_cls: type[BaseHTTPRequestHandler], store: IpsetStateStore) -> None:
+        self.store = store
+        super().__init__(server_address, handler_cls)
+
+
+class IranAgentHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: IranAgentHTTPServer
+
+    def setup(self) -> None:
+        super().setup()
+        self.request.settimeout(10.0)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        LOG.info("%s - %s", self.client_address[0], format % args)
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(raw)
+
+    def _is_loopback_peer(self) -> bool:
+        try:
+            peer = ipaddress.ip_address(normalize_ip_str(self.client_address[0]))
+            return peer.is_loopback
+        except ValueError:
+            return False
+
+    def _check_peer_ip(self) -> bool:
+        allowed = self.server.store.cfg.allowed_foreign_ips
+        if not allowed:
+            return True
+        try:
+            peer_ip = normalize_ip_str(self.client_address[0])
+        except ValueError:
+            return False
+        if peer_ip in ("127.0.0.1", "::1"):
+            return True
+        return peer_ip in allowed
+
+    def _read_body_bytes(self) -> bytes:
+        raw_len = self.headers.get("Content-Length")
+        if not raw_len:
+            return b""
+        try:
+            length = int(raw_len)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length") from exc
+        if length < 0 or length > MAX_BODY_BYTES:
+            raise ValueError("Request body too large")
+        if length == 0:
+            return b""
+        data = self.rfile.read(length)
+        if len(data) != length:
+            raise ValueError("Incomplete request body")
+        return data
+
+    def _authorize(self, body_bytes: bytes, allow_loopback_no_hmac: bool = False) -> bool:
+        if not self._check_peer_ip():
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "peer_not_allowed"})
+            return False
+
+        if allow_loopback_no_hmac and self._is_loopback_peer():
+            return True
+
+        ok, msg = verify_hmac(
+            secret=self.server.store.cfg.api_secret,
+            method=self.command,
+            path_with_query=self.path,
+            body_bytes=body_bytes,
+            timestamp_header=self.headers.get("X-Timestamp"),
+            signature_header=self.headers.get("X-Signature"),
+        )
+        if not ok:
+            self._send_json(HTTPStatus.UNAUTHORIZED, {"ok": False, "error": "unauthorized", "detail": msg})
+            return False
+        return True
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+
+        if path == "/health":
+            if not self._authorize(b"", allow_loopback_no_hmac=True):
+                return
+            store = self.server.store
+            has_valid_hmac, _ = verify_hmac(
+                secret=store.cfg.api_secret,
+                method=self.command,
+                path_with_query=self.path,
+                body_bytes=b"",
+                timestamp_header=self.headers.get("X-Timestamp"),
+                signature_header=self.headers.get("X-Signature"),
+            )
+            health_payload: dict[str, Any] = {
+                "ok": True,
+                "ipset": store.cfg.ipset_name,
+                "tracked_subs": store.get_tracked_sub_count(),
+                "dry_run": store.ipset.dry_run,
+            }
+            if has_valid_hmac:
+                health_payload["blocked_ips"] = sorted(store.cfg.blocked_ips)
+            self._send_json(HTTPStatus.OK, health_payload)
+            return
+
+        if path == "/v1/subs":
+            if not self._authorize(b""):
+                return
+            self._send_json(HTTPStatus.OK, {"ok": True, "sub_ids": self.server.store.list_subs()})
+            return
+
+        if path.startswith("/v1/sub/"):
+            if not self._authorize(b""):
+                return
+            raw_sub = urllib.parse.unquote(path[len("/v1/sub/"):])
+            try:
+                sub_id = validate_sub_id(raw_sub)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid_sub_id", "detail": str(exc)})
+                return
+            qs = urllib.parse.parse_qs(parsed.query)
+            try:
+                cycle_anchor = int((qs.get("cycle_anchor") or ["0"])[0])
+            except ValueError:
+                cycle_anchor = 0
+            store = self.server.store
+            ips = store.get_sub_ips(sub_id)
+            usage = store.sync_cycle_and_get_usage(sub_id, cycle_anchor=cycle_anchor)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "ok": True,
+                    "sub_id": sub_id,
+                    "ips": ips,
+                    "max_ips": store.cfg.max_ips_per_sub,
+                    "used_bytes": usage["used_bytes"],
+                    "quota_bytes": usage["quota_bytes"],
+                    "quota_exceeded": usage["quota_exceeded"],
+                    "service_enabled": store.is_service_enabled(),
+                },
+            )
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
+
+    def do_POST(self) -> None:
+        try:
+            body_bytes = self._read_body_bytes()
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "bad_body", "detail": str(exc)})
+            return
+
+        if not self._authorize(body_bytes):
+            return
+
+        try:
+            payload = json.loads(body_bytes.decode("utf-8") or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("JSON body must be an object")
+        except Exception as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid_json", "detail": str(exc)})
+            return
+
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        store = self.server.store
+
+        try:
+            if path == "/v1/register":
+                try:
+                    cycle_anchor = int(payload.get("cycle_anchor") or 0)
+                except (ValueError, TypeError):
+                    cycle_anchor = 0
+                result = store.register_ip(
+                    sub_id=payload.get("sub_id", ""),
+                    ip=payload.get("ip", ""),
+                    label=str(payload.get("label", "auto")),
+                    max_ips=payload.get("max_ips"),
+                    cycle_anchor=cycle_anchor,
+                )
+                self._send_json(HTTPStatus.OK, result)
+                return
+
+            if path == "/v1/remove":
+                result = store.remove_ip(
+                    sub_id=payload.get("sub_id", ""),
+                    ip=str(payload.get("ip", "*")),
+                )
+                self._send_json(HTTPStatus.OK, result)
+                return
+
+            if path == "/v1/revoke-batch":
+                subs = payload.get("revoke_sub_ids", [])
+                if not isinstance(subs, list):
+                    raise ValueError("revoke_sub_ids must be a list")
+                result = store.revoke_batch([str(x) for x in subs])
+                self._send_json(HTTPStatus.OK, result)
+                return
+
+            if path == "/v1/usage":
+                usage_map = payload.get("usage", {})
+                if not isinstance(usage_map, dict):
+                    raise ValueError("usage must be an object")
+                self._send_json(HTTPStatus.OK, store.record_usage(usage_map))
+                return
+
+            if path == "/v1/test":
+                sub_id = validate_sub_id(payload.get("sub_id", ""))
+                raw_ip = str(payload.get("ip") or "").strip()
+                clean_ip = ""
+                if raw_ip:
+                    try:
+                        clean_ip = str(ipaddress.IPv4Address(raw_ip))
+                    except ValueError:
+                        clean_ip = ""
+
+                usage = store.sync_cycle_and_get_usage(sub_id)
+                sub_ips = store.get_sub_ips(sub_id)
+                in_db = bool(clean_ip and any(x["ip"] == clean_ip for x in sub_ips))
+                ipset_ok = bool(clean_ip and in_db and store.ipset.test_ip(clean_ip))
+
+                sni_target = store.cfg.sni_proxy_ip
+                game_ips: list[str] = []
+                direct_ips: list[str] = []
+                dns_ms = 0.0
+                dns_error = ""
+                try:
+                    game_ips, ms_game = udp_dns_query_a(
+                        store.cfg.dns_test_host,
+                        store.cfg.dns_test_port,
+                        store.cfg.test_game_domain,
+                    )
+                    direct_ips, ms_dir = udp_dns_query_a(
+                        store.cfg.dns_test_host,
+                        store.cfg.dns_test_port,
+                        store.cfg.test_direct_domain,
+                    )
+                    dns_ms = round(max(ms_game, ms_dir), 1)
+                except Exception as exc:
+                    dns_error = str(exc)
+
+                game_ok = bool(game_ips) and (sni_target in game_ips if sni_target else True)
+                direct_ok = bool(direct_ips) and not any(x in store.cfg.blocked_ips for x in direct_ips)
+                dns_split_ok = bool(game_ok and direct_ok)
+
+                if sni_target:
+                    sni_ok, sni_ms, sni_err = probe_sni_proxy_tls(
+                        sni_target,
+                        store.cfg.sni_test_port,
+                        f"www.{store.cfg.test_game_domain}",
+                    )
+                else:
+                    sni_ok, sni_ms, sni_err = False, 0.0, "SNI_PROXY_IP not configured"
+
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "ok": True,
+                        "ipset_ok": ipset_ok,
+                        "in_db": in_db,
+                        "dns_split_ok": dns_split_ok,
+                        "game_ips": game_ips,
+                        "direct_ips": direct_ips,
+                        "dns_latency_ms": dns_ms,
+                        "dns_error": dns_error,
+                        "sni_ok": sni_ok,
+                        "sni_latency_ms": sni_ms,
+                        "sni_error": sni_err,
+                        "used_bytes": usage["used_bytes"],
+                        "quota_bytes": usage["quota_bytes"],
+                        "quota_exceeded": usage["quota_exceeded"],
+                        "service_enabled": store.is_service_enabled(),
+                    },
+                )
+                return
+
+            if path == "/v1/admin/state":
+                enabled = bool(payload.get("enabled"))
+                new_state = store.set_service_enabled(enabled)
+                self._send_json(HTTPStatus.OK, {"ok": True, "service_enabled": new_state})
+                return
+
+            if path == "/v1/admin/self-uninstall":
+                if payload.get("confirm") != "UNINSTALL_GAMING_DNS":
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "confirmation_required"})
+                    return
+                script = Path("/opt/gaming-dns-agent/self-uninstall.sh")
+                if not script.is_file():
+                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "self_uninstall_script_missing"})
+                    return
+                store._uninstalling = True
+                subprocess.Popen(
+                    ["/usr/bin/nohup", "/bin/bash", str(script)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self._send_json(HTTPStatus.OK, {"ok": True, "scheduled": True})
+                return
+        except PermissionError as exc:
+            self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(exc)})
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "validation_error", "detail": str(exc)})
+            return
+        except Exception as exc:
+            LOG.exception("Unhandled error on %s", path)
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": "internal_error", "detail": str(exc)})
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
+
+
+def create_server(cfg: AgentConfig) -> IranAgentHTTPServer:
+    ctrl = IpsetController(cfg.ipset_name, cfg.persist_ipset_file, dry_run=cfg.dry_run_ipset)
+    store = IpsetStateStore(cfg, ctrl)
+    server = IranAgentHTTPServer((cfg.listen_host, cfg.listen_port), IranAgentHandler, store)
+    if cfg.ssl_cert_file and cfg.ssl_key_file:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(certfile=cfg.ssl_cert_file, keyfile=cfg.ssl_key_file)
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    return server
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Iran Gaming DNS ipset API agent")
+    parser.add_argument("--config", default=None, help="Path to config.env file")
+    parser.add_argument("--log-level", default="INFO", help="Logging level")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=getattr(logging, args.log_level.upper(), logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    try:
+        cfg = AgentConfig.load(args.config)
+    except Exception as exc:
+        LOG.error("Configuration error: %s", exc)
+        return 2
+
+    server = create_server(cfg)
+
+    def _shutdown_handler(signum: int, _frame: Any) -> None:
+        LOG.info("Received signal %d, shutting down...", signum)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _shutdown_handler)
+        except Exception:
+            pass
+
+    LOG.info(
+        "Iran Gaming DNS Agent listening on %s:%d (ipset=%s, dry_run=%s)",
+        cfg.listen_host,
+        cfg.listen_port,
+        cfg.ipset_name,
+        cfg.dry_run_ipset,
+    )
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+        server.store.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

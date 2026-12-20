@@ -1,0 +1,133 @@
+# ==============================================================================
+# Curated Gaming & Anti-Sanction Domains (Foreign Geo-Blocked 403 Only)
+# - Standard lines: Redirected via Unbound to SNI Proxy + whitelisted in Nginx
+# - @direct lines: Resolved directly to real CDN IPs (never routed via proxy)
+#   so heavy game downloads & normal web browsing use the user's own Iran IP.
+# - NEVER include domestic/GFW-censored social/video sites (anti-DPI safety).
+# ==============================================================================
+
+# --- Direct Bypass for Heavy Unsanctioned Download CDNs ---
+@direct dl.playstation.net
+@direct steamcontent.com
+@direct assets1.xboxlive.com
+@direct assets2.xboxlive.com
+@direct dlassets.xboxlive.com
+@direct xvcf1.xboxlive.com
+@direct xvcf2.xboxlive.com
+@direct epicgames-download1.akamaized.net
+
+# --- Riot Games (Valorant, League of Legends, TFT) ---
+riotgames.com
+riotcdn.net
+leagueoflegends.com
+playvalorant.com
+pvp.net
+rgpub.io
+
+# --- Electronic Arts (EA App, FC/FIFA, Apex Legends, Battlefield) ---
+ea.com
+origin.com
+tnt-ea.com
+eac-cdn.com
+apexlegends.com
+
+# --- Epic Games (Fortnite, Rocket League, Fall Guys, Unreal) ---
+epicgames.com
+epicgames.dev
+unrealengine.com
+fortnite.com
+psyonix.com
+rocketleague.com
+fallguys.com
+
+# --- Activision / Call of Duty / Blizzard / Battle.net ---
+activision.com
+callofduty.com
+demonware.net
+battle.net
+blizzard.com
+
+# --- PlayStation Network (PSN Login, Store, Matchmaking) ---
+playstation.net
+playstation.com
+sonyentertainmentnetwork.com
+
+# --- Xbox Live / Minecraft / Mojang ---
+xboxlive.com
+xbox.com
+xboxservices.com
+forzamotorsport.net
+minecraft.net
+mojang.com
+
+# --- Ubisoft ---
+ubisoft.com
+ubi.com
+uplay.com
+ubisoftconnect.com
+
+# --- Rockstar Games (GTA Online, Red Dead Online) ---
+rockstargames.com
+rsg.sc
+
+# --- Supercell (Clash of Clans, Clash Royale, Brawl Stars) ---
+supercell.com
+supercell.id
+clashofclans.com
+clashroyale.com
+brawlstars.com
+
+# --- Anti-Cheat Services ---
+easyanticheat.net
+easy.ac
+battleye.com
+wellbia.com
+
+# --- PUBG / Krafton / Tarkov / Roblox / HoYoverse / Other Popular Games ---
+pubg.com
+krafton.com
+escapefromtarkov.com
+roblox.com
+rbxcdn.com
+hoyoverse.com
+genshinimpact.com
+warframe.com
+wargaming.net
+worldoftanks.eu
+guildwars2.com
+arena.net
+vrchat.com
+rec.net
+curseforge.com
+overwolf.com
+modrinth.com
+gog.com
+itch.io
+faceit.com
+challengermode.com
+chess.com
+nexusmods.com
+paradoxplaza.com
+paradoxinteractive.com
+bungie.net
+embark.games
+thefinals.game
+deadbydaylight.com
+bhvrdbd.com
+crytek.com
+huntshowdown.com
+seaofthieves.com
+halowaypoint.com
+ankama.com
+albiononline.com
+pathofexile.com
+digitalextremes.com
+
+# --- Geo-Sanctioned (403) Developer & Gaming Companion Services ---
+docker.io
+docker.com
+pkg.dev
+appspot.com
+firebaseio.com
+gitlab.com
+jetbrains.com

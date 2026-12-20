@@ -1,0 +1,965 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_URL="https://github.com/navidmn56/GamingDns.git"
+SRC_DIR="/opt/gaming-dns-src"
+VELORA_DIR="/etc/3x-ui/sub_templates/velora"
+VELORA_HTML="${VELORA_DIR}/index.html"
+BACKUP_DIR="/var/backups/gaming-dns"
+XUI_DB_DEFAULT="/etc/x-ui/x-ui.db"
+
+# Resolve script directory cleanly even under `bash <(curl ...)`
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+SCRIPT_DIR=""
+if [[ -n "${SCRIPT_PATH}" && -f "${SCRIPT_PATH}" ]]; then
+  SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
+fi
+
+ensure_repo_sources() {
+  if [[ -n "${SCRIPT_DIR}" && -f "${SCRIPT_DIR}/backend/shared/render_dns_configs.py" ]]; then
+    echo "${SCRIPT_DIR}"
+    return 0
+  fi
+
+  echo "[*] Repository files not beside installer; syncing from GitHub..." >&2
+  if ! command -v git >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git ca-certificates curl python3
+    elif command -v dnf >/dev/null 2>&1; then
+      dnf install -y -q git ca-certificates curl python3
+    elif command -v yum >/dev/null 2>&1; then
+      yum install -y -q git ca-certificates curl python3
+    else
+      echo "ERROR: git not found and unsupported package manager." >&2
+      exit 1
+    fi
+  fi
+
+  if [[ -d "${SRC_DIR}/.git" ]]; then
+    git -C "${SRC_DIR}" pull --ff-only -q || true
+  else
+    rm -rf "${SRC_DIR}"
+    git clone --depth 1 -q "${REPO_URL}" "${SRC_DIR}"
+  fi
+  echo "${SRC_DIR}"
+}
+
+require_root() {
+  if [[ "${EUID}" -ne 0 ]]; then
+    echo "ERROR: Please run this script as root (sudo bash install.sh)." >&2
+    exit 1
+  fi
+}
+
+install_pkg() {
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q "$@"
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q "$@"
+  else
+    echo "ERROR: Unsupported package manager. Install manually: $*" >&2
+    exit 1
+  fi
+}
+
+validate_ipv4() {
+  python3 -c "import ipaddress, sys; a=ipaddress.IPv4Address(sys.argv[1].strip()); sys.exit(0 if a.is_global else 1)" "$1" 2>/dev/null
+}
+
+detect_public_ip() {
+  local ip=""
+  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')" || true
+  if validate_ipv4 "${ip}"; then
+    echo "${ip}"; return 0
+  fi
+  for url in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
+    ip="$(python3 -c "import urllib.request,sys; print(urllib.request.urlopen(sys.argv[1], timeout=5).read().decode().strip())" "${url}" 2>/dev/null)" || true
+    if validate_ipv4 "${ip}"; then
+      echo "${ip}"; return 0
+    fi
+  done
+  return 1
+}
+
+prompt_ipv4() {
+  local prompt_msg="$1"
+  local default_val="${2:-}"
+  local val=""
+  while true; do
+    if [[ -n "${default_val}" ]]; then
+      read -r -p "${prompt_msg} [${default_val}]: " val </dev/tty
+      val="${val:-${default_val}}"
+    else
+      read -r -p "${prompt_msg}: " val </dev/tty
+    fi
+    val="$(echo "${val}" | tr -d '[:space:]')"
+    if validate_ipv4 "${val}"; then
+      echo "${val}"
+      return 0
+    fi
+    echo "  [!] Invalid public IPv4 address. Try again." >&2
+  done
+}
+
+make_setup_token() {
+  python3 - "$1" "$2" "$3" "$4" "$5" "$6" <<'PYEOF'
+import base64, json, sys
+payload = {
+    "u": sys.argv[1],
+    "s": sys.argv[2],
+    "fp": sys.argv[3],
+    "iran_ip": sys.argv[4],
+    "foreign_ip": sys.argv[5],
+    "sni_ip": sys.argv[6],
+}
+print(base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode())
+PYEOF
+}
+
+parse_setup_token() {
+  python3 - "$1" <<'PYEOF'
+import base64, json, sys
+raw = sys.argv[1].strip()
+pad = "=" * ((4 - len(raw) % 4) % 4)
+data = json.loads(base64.urlsafe_b64decode((raw + pad).encode()).decode())
+for key in ("u", "s", "fp", "iran_ip", "foreign_ip", "sni_ip"):
+    print(str(data.get(key, "")).strip())
+PYEOF
+}
+
+free_port_53_safely() {
+  if ss -tulnp 2>/dev/null | grep -E ':(53)\b' | grep -qi 'systemd-resolved'; then
+    echo "[*] Disabling systemd-resolved stub listener on port 53..."
+    mkdir -p /etc/systemd/resolved.conf.d
+    cat > /etc/systemd/resolved.conf.d/99-gaming-dns.conf <<'EOF'
+[Resolve]
+DNS=1.1.1.1 8.8.8.8
+DNSStubListener=no
+EOF
+    systemctl restart systemd-resolved || true
+    if [[ -L /etc/resolv.conf ]] && readlink /etc/resolv.conf | grep -q 'stub-resolv.conf'; then
+      rm -f /etc/resolv.conf
+      printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" > /etc/resolv.conf
+    fi
+  fi
+  local host_name
+  host_name="$(hostname)"
+  if ! grep -qE "127\.0\.0\.1[[:space:]]+${host_name}(\s|$)" /etc/hosts 2>/dev/null; then
+    echo "127.0.0.1 ${host_name}" >> /etc/hosts
+  fi
+}
+
+test_dot_reachable() {
+  python3 - <<'PYEOF'
+import socket, ssl, sys
+ctx = ssl.create_default_context()
+try:
+    with socket.create_connection(("1.1.1.1", 853), timeout=2.5) as s:
+        with ctx.wrap_socket(s, server_hostname="cloudflare-dns.com"):
+            pass
+    sys.exit(0)
+except Exception:
+    sys.exit(1)
+PYEOF
+}
+
+write_iran_self_uninstall() {
+  cat > /opt/gaming-dns-agent/self-uninstall.sh <<'EOF'
+#!/usr/bin/env bash
+set -u
+sleep 1
+systemctl stop gaming-dns-iran.service 2>/dev/null || true
+systemctl disable gaming-dns-iran.service 2>/dev/null || true
+rm -f /etc/systemd/system/gaming-dns-iran.service
+systemctl daemon-reload 2>/dev/null || true
+
+for proto in tcp udp; do
+  while iptables -C INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null; do
+    iptables -D INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null || true
+  done
+done
+iptables -F GAMING_DNS_53 2>/dev/null || true
+iptables -X GAMING_DNS_53 2>/dev/null || true
+
+while iptables -C INPUT -p tcp --dport 9853 -j GAMING_DNS_API 2>/dev/null; do
+  iptables -D INPUT -p tcp --dport 9853 -j GAMING_DNS_API 2>/dev/null || true
+done
+iptables -F GAMING_DNS_API 2>/dev/null || true
+iptables -X GAMING_DNS_API 2>/dev/null || true
+
+if command -v netfilter-persistent >/dev/null 2>&1; then
+  netfilter-persistent save 2>/dev/null || true
+fi
+
+rm -f /etc/unbound/unbound.conf.d/gaming-dns.conf
+systemctl restart unbound 2>/dev/null || true
+rm -rf /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent
+EOF
+  chmod 0700 /opt/gaming-dns-agent/self-uninstall.sh
+}
+
+setup_iran() {
+  local repo_dir="$1"
+  local token="${2:-}"
+  local interactive=1
+
+  local iran_ip="" foreign_ip="" sni_ip="" api_secret=""
+  local listen_port="9853"
+
+  if [[ -n "${token}" ]]; then
+    interactive=0
+    local parsed
+    parsed="$(parse_setup_token "${token}")"
+    api_secret="$(echo "${parsed}" | sed -n '2p')"
+    iran_ip="$(echo "${parsed}" | sed -n '4p')"
+    foreign_ip="$(echo "${parsed}" | sed -n '5p')"
+    sni_ip="$(echo "${parsed}" | sed -n '6p')"
+  fi
+
+  local detected_ip=""
+  detected_ip="$(detect_public_ip || true)"
+  if [[ "${interactive}" -eq 1 ]]; then
+    iran_ip="$(prompt_ipv4 "آی‌پی عمومی این سرور ایران" "${iran_ip:-${detected_ip}}")"
+    foreign_ip="$(prompt_ipv4 "آی‌پی عمومی سرور اصلی خارج (پنل سنایی 3X-UI)" "${foreign_ip}")"
+    sni_ip="$(prompt_ipv4 "آی‌پی سرور پروکسی گیمینگ (SNI Proxy؛ اگر همان سرور خارج است Enter بزنید)" "${sni_ip:-${foreign_ip}}")"
+  else
+    iran_ip="${iran_ip:-${detected_ip}}"
+    if ! validate_ipv4 "${iran_ip}" || ! validate_ipv4 "${foreign_ip}"; then
+      echo "ERROR: Invalid IPs in setup token." >&2
+      exit 1
+    fi
+    sni_ip="${sni_ip:-${foreign_ip}}"
+  fi
+
+  if [[ -z "${api_secret}" ]]; then
+    api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  fi
+
+  echo "[1/7] Installing required packages (unbound, dnsdist, ipset, openssl, python3)..."
+  install_pkg python3 ipset iptables netfilter-persistent ipset-persistent unbound dnsdist openssl ca-certificates
+
+  echo "[2/7] Freeing port 53 safely (without touching xray/x-ui/kariz/backpack)..."
+  free_port_53_safely
+
+  local dot_ok=0
+  if test_dot_reachable; then
+    dot_ok=1
+    echo "  -> DNS-over-TLS (:853) reachable: enabling encrypted DoT upstream in Unbound."
+  else
+    echo "  -> DoT (:853) unreachable: using hardened Unbound UDP/TCP upstream."
+  fi
+
+  echo "[3/7] Rendering Unbound & dnsdist configs with curated gaming domains..."
+  python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+    --mode unbound \
+    --domains-file "${repo_dir}/backend/shared/gaming_domains.txt" \
+    --sni-ip "${sni_ip}" \
+    --enable-dot "${dot_ok}" \
+    --output /etc/unbound/unbound.conf.d/gaming-dns.conf
+
+  if [[ -f /etc/dnsdist/dnsdist.conf && ! -f "${BACKUP_DIR}/dnsdist.conf.orig" ]]; then
+    mkdir -p "${BACKUP_DIR}"
+    cp /etc/dnsdist/dnsdist.conf "${BACKUP_DIR}/dnsdist.conf.orig"
+  fi
+  python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+    --mode dnsdist \
+    --output /etc/dnsdist/dnsdist.conf
+
+  unbound-checkconf
+  dnsdist --check-config -C /etc/dnsdist/dnsdist.conf >/dev/null 2>&1 || dnsdist --check-config
+  systemctl enable --now unbound dnsdist
+  systemctl restart unbound dnsdist
+
+  echo "[4/7] Configuring ipset 'dns_users' & isolated iptables chains..."
+  ipset create dns_users hash:ip -exist
+
+  # Only add port 53 rule if no existing dns_users rule is present on INPUT
+  if ! iptables -S INPUT 2>/dev/null | grep -q 'dns_users'; then
+    iptables -N GAMING_DNS_53 2>/dev/null || true
+    iptables -F GAMING_DNS_53
+    iptables -A GAMING_DNS_53 -i lo -j ACCEPT
+    iptables -A GAMING_DNS_53 -m set --match-set dns_users src -j ACCEPT
+    iptables -A GAMING_DNS_53 -j DROP
+    for proto in udp tcp; do
+      while iptables -C INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null; do
+        iptables -D INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53
+      done
+      iptables -I INPUT 1 -p "${proto}" --dport 53 -j GAMING_DNS_53
+    done
+  fi
+
+  iptables -N GAMING_DNS_API 2>/dev/null || true
+  iptables -F GAMING_DNS_API
+  iptables -A GAMING_DNS_API -s 127.0.0.1 -j ACCEPT
+  iptables -A GAMING_DNS_API -s "${foreign_ip}" -j ACCEPT
+  if [[ "${sni_ip}" != "${foreign_ip}" ]]; then
+    iptables -A GAMING_DNS_API -s "${sni_ip}" -j ACCEPT
+  fi
+  iptables -A GAMING_DNS_API -j DROP
+  while iptables -C INPUT -p tcp --dport "${listen_port}" -j GAMING_DNS_API 2>/dev/null; do
+    iptables -D INPUT -p tcp --dport "${listen_port}" -j GAMING_DNS_API
+  done
+  iptables -I INPUT 1 -p tcp --dport "${listen_port}" -j GAMING_DNS_API
+
+  netfilter-persistent save || true
+  mkdir -p /etc/iptables
+  ipset save > /etc/iptables/ipsets || true
+
+  echo "[5/7] Generating TLS certificate & installing Iran Agent..."
+  install -d -m 0755 /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent
+  install -m 0755 "${repo_dir}/backend/iran-agent/iran_dns_agent.py" /opt/gaming-dns-agent/iran_dns_agent.py
+  install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-agent/render_dns_configs.py
+  install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-agent/gaming_domains.txt
+
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+    -keyout /etc/gaming-dns-agent/agent.key \
+    -out /etc/gaming-dns-agent/agent.crt \
+    -subj "/CN=gaming-dns-iran" \
+    -addext "subjectAltName=IP:${iran_ip},IP:127.0.0.1" >/dev/null 2>&1
+  chmod 0600 /etc/gaming-dns-agent/agent.key
+  chmod 0644 /etc/gaming-dns-agent/agent.crt
+
+  local tls_fp
+  tls_fp="$(python3 - <<'PYEOF'
+import hashlib, ssl
+pem = open("/etc/gaming-dns-agent/agent.crt", "r", encoding="utf-8").read()
+der = ssl.PEM_cert_to_DER_cert(pem)
+print(hashlib.sha256(der).hexdigest())
+PYEOF
+)"
+
+  local allowed_callers="${foreign_ip}"
+  if [[ "${sni_ip}" != "${foreign_ip}" ]]; then
+    allowed_callers="${foreign_ip},${sni_ip}"
+  fi
+
+  cat > /etc/gaming-dns-agent/config.env <<EOF
+LISTEN_HOST=0.0.0.0
+LISTEN_PORT=${listen_port}
+API_SECRET=${api_secret}
+ALLOWED_FOREIGN_IPS=${allowed_callers}
+IPSET_NAME=dns_users
+DB_PATH=/var/lib/gaming-dns-agent/state.db
+MAX_IPS_PER_SUB=2
+DNS_QUOTA_GB=10
+SNI_PROXY_IP=${sni_ip}
+SSL_CERT_FILE=/etc/gaming-dns-agent/agent.crt
+SSL_KEY_FILE=/etc/gaming-dns-agent/agent.key
+PERSIST_IPSET_FILE=/etc/iptables/ipsets
+BLOCKED_IPS=
+DRY_RUN_IPSET=0
+EOF
+  chmod 0600 /etc/gaming-dns-agent/config.env
+  write_iran_self_uninstall
+
+  cat > /etc/systemd/system/gaming-dns-iran.service <<'EOF'
+[Unit]
+Description=Gaming DNS Iran ipset & Quota Agent
+After=network-online.target netfilter-persistent.service unbound.service dnsdist.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/gaming-dns-agent/iran_dns_agent.py --config /etc/gaming-dns-agent/config.env
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  echo "[6/7] Starting gaming-dns-iran.service..."
+  systemctl daemon-reload
+  systemctl enable --now gaming-dns-iran.service
+  systemctl restart gaming-dns-iran.service
+  sleep 1
+
+  echo "[7/7] Verifying Iran Agent TLS health & local split-DNS resolution..."
+  python3 - "${listen_port}" "${sni_ip}" <<'PYEOF'
+import json, ssl, sys, urllib.request
+sys.path.insert(0, "/opt/gaming-dns-agent")
+import iran_dns_agent
+
+port, sni_ip = int(sys.argv[1]), sys.argv[2]
+ctx = ssl._create_unverified_context()
+with urllib.request.urlopen(f"https://127.0.0.1:{port}/health", timeout=5, context=ctx) as resp:
+    data = json.loads(resp.read().decode())
+assert data.get("ok") is True, data
+game_ips, g_ms = iran_dns_agent.udp_dns_query_a("127.0.0.1", 53, "ea.com")
+direct_ips, d_ms = iran_dns_agent.udp_dns_query_a("127.0.0.1", 53, "google.com")
+assert sni_ip in game_ips, f"ea.com resolved to {game_ips}, expected {sni_ip}"
+assert direct_ips and sni_ip not in direct_ips, f"google.com resolved abnormally: {direct_ips}"
+print(f"VERIFIED: health=OK | ea.com->{game_ips[0]} ({g_ms}ms) | google.com->{direct_ips[0]} ({d_ms}ms)")
+PYEOF
+
+  if [[ "${interactive}" -eq 1 ]]; then
+    local setup_tok
+    setup_tok="$(make_setup_token "https://${iran_ip}:${listen_port}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
+    echo ""
+    echo "===================================================================="
+    echo "  سرور ایران با موفقیت نصب و بررسی شد!"
+    echo "===================================================================="
+    echo "حالا روی سرور خارج (پنل سنایی 3X-UI) این دستور یک‌خطی را اجرا کنید:"
+    echo ""
+    echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-foreign \"${setup_tok}\""
+    echo ""
+    if [[ "${sni_ip}" != "${foreign_ip}" ]]; then
+      echo "و روی سرور پروکسی SNI (ترکیه/خارج) این دستور را اجرا کنید:"
+      echo ""
+      echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
+      echo ""
+    else
+      echo "نکته: چون آی‌پی SNI Proxy را همان سرور خارج زدید، اگر هنوز Nginx Stream :443 را نصب نکرده‌اید روی سرور خارج گزینه ۳ منو یا دستور زیر را نیز بزنید:"
+      echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-sni \"${setup_tok}\""
+    fi
+    echo "===================================================================="
+  fi
+}
+
+inspect_xui_readonly() {
+  local db_path="$1"
+  python3 - "${db_path}" <<'PYEOF'
+import sqlite3, sys
+from pathlib import Path
+
+p = Path(sys.argv[1]).resolve()
+if not p.is_file():
+    print(f"ERROR: x-ui.db not found at {p}", file=sys.stderr)
+    sys.exit(1)
+
+conn = sqlite3.connect(p.as_uri() + "?mode=ro", uri=True, timeout=5.0)
+try:
+    inbounds = conn.execute("SELECT COUNT(*) FROM inbounds;").fetchone()[0]
+    settings = dict(conn.execute("SELECT key, value FROM settings;").fetchall())
+finally:
+    conn.close()
+
+print("3X-UI Read-Only Inspection:")
+print(f"  inbounds count: {inbounds}")
+for k in ("subEnable", "subPort", "subPath", "subDomain", "subURI", "subCertFile", "subKeyFile", "subTheme", "subJsonEnable"):
+    if k in settings and str(settings[k]).strip():
+        print(f"  {k}: {settings[k]}")
+PYEOF
+}
+
+setup_foreign() {
+  local repo_dir="$1"
+  local token="${2:-}"
+  local interactive=1
+
+  local iran_url="" api_secret="" tls_fp="" iran_ip="" foreign_ip="" sni_ip=""
+  if [[ -n "${token}" ]]; then
+    interactive=0
+    local parsed
+    parsed="$(parse_setup_token "${token}")"
+    iran_url="$(echo "${parsed}" | sed -n '1p')"
+    api_secret="$(echo "${parsed}" | sed -n '2p')"
+    tls_fp="$(echo "${parsed}" | sed -n '3p')"
+    iran_ip="$(echo "${parsed}" | sed -n '4p')"
+    foreign_ip="$(echo "${parsed}" | sed -n '5p')"
+    sni_ip="$(echo "${parsed}" | sed -n '6p')"
+  fi
+
+  local detected_ip=""
+  detected_ip="$(detect_public_ip || true)"
+  if [[ "${interactive}" -eq 1 ]]; then
+    foreign_ip="$(prompt_ipv4 "آی‌پی عمومی این سرور خارج (پنل سنایی 3X-UI)" "${foreign_ip:-${detected_ip}}")"
+    iran_ip="$(prompt_ipv4 "آی‌پی عمومی سرور ایران" "${iran_ip}")"
+    sni_ip="$(prompt_ipv4 "آی‌پی سرور پروکسی گیمینگ (SNI Proxy)" "${sni_ip:-${foreign_ip}}")"
+    iran_url="https://${iran_ip}:9853"
+    api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+  else
+    foreign_ip="${foreign_ip:-${detected_ip}}"
+  fi
+
+  local xui_db="${XUI_DB_DEFAULT}"
+  if [[ ! -f "${xui_db}" ]]; then
+    echo "ERROR: ${xui_db} not found on this server." >&2
+    exit 1
+  fi
+
+  echo "[1/6] Checking python3 & inspecting 3X-UI read-only..."
+  install_pkg python3
+  inspect_xui_readonly "${xui_db}"
+
+  # Read subCertFile / subKeyFile read-only
+  local ssl_pair ssl_cert="" ssl_key=""
+  ssl_pair="$(python3 - "${xui_db}" <<'PYEOF'
+import os, sqlite3, sys
+from pathlib import Path
+conn = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+try:
+    rows = dict(conn.execute("SELECT key, value FROM settings WHERE key IN ('subCertFile','subKeyFile','webCertFile','webKeyFile');").fetchall())
+finally:
+    conn.close()
+for ck, kk in (("subCertFile", "subKeyFile"), ("webCertFile", "webKeyFile")):
+    c, k = (rows.get(ck) or "").strip(), (rows.get(kk) or "").strip()
+    if c and k and os.path.isfile(c) and os.path.isfile(k):
+        print(c); print(k); sys.exit(0)
+PYEOF
+)" || true
+  if [[ -n "${ssl_pair}" ]]; then
+    ssl_cert="$(echo "${ssl_pair}" | sed -n '1p')"
+    ssl_key="$(echo "${ssl_pair}" | sed -n '2p')"
+  fi
+
+  local listen_host="127.0.0.1"
+  local listen_port="8787"
+  local api_port_html=""
+  local use_nginx=0
+
+  if systemctl is-active --quiet nginx 2>/dev/null || command -v nginx >/dev/null 2>&1 && ss -tuln | grep -qE ':443\b'; then
+    if [[ -z "${ssl_cert}" ]] || systemctl is-active --quiet nginx 2>/dev/null; then
+      use_nginx=1
+    fi
+  fi
+
+  if [[ "${use_nginx}" -eq 1 ]]; then
+    listen_host="127.0.0.1"
+    api_port_html=""
+  elif [[ -n "${ssl_cert}" && -n "${ssl_key}" ]]; then
+    listen_host="0.0.0.0"
+    api_port_html="${listen_port}"
+    echo "  -> Direct 3X-UI TLS detected (${ssl_cert}); enabling HTTPS API on port ${listen_port}."
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+      ufw allow "${listen_port}/tcp" >/dev/null 2>&1 || true
+    fi
+  else
+    echo "  -> No Nginx or TLS cert found in x-ui.db; binding 127.0.0.1:${listen_port}."
+  fi
+
+  echo "[2/6] Backing up & deploying template to ${VELORA_HTML}..."
+  mkdir -p "${VELORA_DIR}" "${BACKUP_DIR}"
+  if [[ -f "${VELORA_HTML}" ]] && ! grep -q "GAMING_DNS_CONFIG" "${VELORA_HTML}"; then
+    cp -a "${VELORA_HTML}" "${BACKUP_DIR}/velora_index.orig.html"
+  fi
+  python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+    --mode disable-html \
+    --input "${repo_dir}/index.html" \
+    --output "${BACKUP_DIR}/velora_index.nodns.html"
+  python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+    --mode enable-html \
+    --input "${repo_dir}/index.html" \
+    --api-port "${api_port_html}" \
+    --output "${VELORA_HTML}"
+  chmod 0644 "${VELORA_HTML}"
+
+  echo "[3/6] Installing Foreign DNS API..."
+  install -d -m 0755 /opt/gaming-dns-foreign /etc/gaming-dns-foreign
+  install -m 0755 "${repo_dir}/backend/foreign-api/foreign_dns_api.py" /opt/gaming-dns-foreign/foreign_dns_api.py
+  install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-foreign/render_dns_configs.py
+  install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
+
+  cat > /etc/gaming-dns-foreign/config.env <<EOF
+LISTEN_HOST=${listen_host}
+LISTEN_PORT=${listen_port}
+SSL_CERT_FILE=${ssl_cert}
+SSL_KEY_FILE=${ssl_key}
+XUI_DB_PATH=${xui_db}
+IRAN_AGENT_URL=${iran_url}
+IRAN_TLS_FINGERPRINT=${tls_fp}
+API_SECRET=${api_secret}
+DNS_PRIMARY_IP=${iran_ip}
+DNS_SECONDARY_IP=
+MAX_IPS_PER_SUB=2
+TRUST_PROXY_HEADERS=true
+KNOWN_VPN_IPS=${sni_ip}
+SERVER_PUBLIC_IP=${foreign_ip}
+CORS_ALLOW_ORIGIN=*
+SYNC_INTERVAL_SECONDS=300
+RATE_LIMIT_PER_MIN=30
+EOF
+  chmod 0600 /etc/gaming-dns-foreign/config.env
+
+  if [[ "${use_nginx}" -eq 1 && -d /etc/nginx ]]; then
+    mkdir -p /etc/nginx/snippets
+    install -m 0644 "${repo_dir}/backend/foreign-api/nginx-snippet.conf" /etc/nginx/snippets/gaming-dns-api.conf
+    echo "  -> Saved Nginx snippet to /etc/nginx/snippets/gaming-dns-api.conf"
+    echo "     Add 'include /etc/nginx/snippets/gaming-dns-api.conf;' inside your sub server {} block and reload nginx."
+  fi
+
+  echo "[4/6] Starting gaming-dns-foreign.service..."
+  cat > /etc/systemd/system/gaming-dns-foreign.service <<'EOF'
+[Unit]
+Description=Gaming DNS Foreign 3X-UI Read-Only Validator API
+After=network-online.target x-ui.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/gaming-dns-foreign/foreign_dns_api.py --config /etc/gaming-dns-foreign/config.env
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  systemctl daemon-reload
+  systemctl enable --now gaming-dns-foreign.service
+  systemctl restart gaming-dns-foreign.service
+  sleep 1
+
+  echo "[5/6] Checking /api/dns/health..."
+  local scheme="http"
+  [[ -n "${ssl_cert}" && "${listen_host}" == "0.0.0.0" ]] && scheme="https"
+  python3 - "${scheme}" "${listen_port}" <<'PYEOF' || true
+import ssl, sys, urllib.request
+scheme, port = sys.argv[1], sys.argv[2]
+ctx = ssl._create_unverified_context() if scheme == "https" else None
+try:
+    with urllib.request.urlopen(f"{scheme}://127.0.0.1:{port}/api/dns/health", timeout=5, context=ctx) as resp:
+        print("HEALTH:", resp.read().decode())
+except Exception as exc:
+    print("HEALTH NOTE (expected until Iran server is paired):", exc)
+PYEOF
+
+  echo "[6/6] Foreign 3X-UI setup complete!"
+  if [[ "${interactive}" -eq 1 ]]; then
+    local setup_tok
+    setup_tok="$(make_setup_token "${iran_url}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
+    echo ""
+    echo "===================================================================="
+    echo "  سرور خارج آماده است! حالا روی سرور ایران این دستور یک‌خطی را بزنید:"
+    echo ""
+    echo "  bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --setup-iran \"${setup_tok}\""
+    echo "===================================================================="
+  fi
+}
+
+setup_sni() {
+  local repo_dir="$1"
+  local token="${2:-}"
+  local iran_url="" api_secret="" tls_fp="" iran_ip=""
+
+  if [[ -n "${token}" ]]; then
+    local parsed
+    parsed="$(parse_setup_token "${token}")"
+    iran_url="$(echo "${parsed}" | sed -n '1p')"
+    api_secret="$(echo "${parsed}" | sed -n '2p')"
+    tls_fp="$(echo "${parsed}" | sed -n '3p')"
+    iran_ip="$(echo "${parsed}" | sed -n '4p')"
+  else
+    iran_ip="$(prompt_ipv4 "آی‌پی سرور ایران")"
+    iran_url="https://${iran_ip}:9853"
+    read -r -p "کلید مشترک API_SECRET: " api_secret </dev/tty
+    read -r -p "اثرانگشت TLS سرور ایران (اختیاری - Enter برای رد شدن): " tls_fp </dev/tty
+  fi
+
+  echo "[1/4] Installing Nginx + libnginx-mod-stream + python3..."
+  install_pkg python3 nginx libnginx-mod-stream
+
+  echo "[2/4] Configuring Nginx Stream SNI proxy & byte usage log..."
+  mkdir -p "${BACKUP_DIR}" /var/log/nginx
+  if [[ -f /etc/nginx/nginx.conf && ! -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
+    cp -a /etc/nginx/nginx.conf "${BACKUP_DIR}/nginx.conf.orig"
+  fi
+  rm -f /etc/nginx/sites-enabled/default
+
+  python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+    --mode nginx-map \
+    --domains-file "${repo_dir}/backend/shared/gaming_domains.txt" \
+    --output /etc/nginx/sni-domains.map
+
+  python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+    --mode nginx-stream-conf \
+    --map-file /etc/nginx/sni-domains.map \
+    --usage-log /var/log/nginx/sni-usage.log \
+    --output /etc/nginx/nginx.conf
+
+  nginx -t
+  systemctl enable --now nginx
+  systemctl reload nginx
+
+  cat > /etc/logrotate.d/gaming-dns-sni <<'EOF'
+/var/log/nginx/sni-usage.log {
+    daily
+    missingok
+    rotate 7
+    compress
+    delaycompress
+    notifempty
+    create 0640 www-data adm
+    sharedscripts
+    postrotate
+        [ -s /run/nginx.pid ] && kill -USR1 "$(cat /run/nginx.pid)" 2>/dev/null || true
+    endscript
+}
+EOF
+
+  echo "[3/4] Installing 10 GB SNI Usage Meter Agent..."
+  install -d -m 0755 /opt/gaming-dns-sni /etc/gaming-dns-sni /var/lib/gaming-dns-sni
+  install -m 0755 "${repo_dir}/backend/sni-agent/sni_usage_agent.py" /opt/gaming-dns-sni/sni_usage_agent.py
+
+  cat > /etc/gaming-dns-sni/config.env <<EOF
+IRAN_AGENT_URL=${iran_url}
+API_SECRET=${api_secret}
+IRAN_TLS_FINGERPRINT=${tls_fp}
+NGINX_USAGE_LOG=/var/log/nginx/sni-usage.log
+STATE_OFFSET_FILE=/var/lib/gaming-dns-sni/offset.json
+FLUSH_INTERVAL_SECONDS=20
+EOF
+  chmod 0600 /etc/gaming-dns-sni/config.env
+
+  cat > /etc/systemd/system/gaming-dns-sni.service <<'EOF'
+[Unit]
+Description=Gaming DNS SNI Proxy Usage Meter Agent
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/gaming-dns-sni/sni_usage_agent.py --config /etc/gaming-dns-sni/config.env
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+  echo "[4/4] Starting gaming-dns-sni.service..."
+  systemctl daemon-reload
+  systemctl enable --now gaming-dns-sni.service
+  systemctl restart gaming-dns-sni.service
+  echo "SNI Proxy + 10 GB Usage Meter is active!"
+}
+
+remote_iran_admin_call() {
+  local endpoint="$1"
+  local payload_json="$2"
+  [[ -f /etc/gaming-dns-foreign/config.env ]] || return 1
+  python3 - "$endpoint" "$payload_json" <<'PYEOF'
+import sys
+sys.path.insert(0, "/opt/gaming-dns-foreign")
+import foreign_dns_api
+cfg = foreign_dns_api.ForeignConfig.load("/etc/gaming-dns-foreign/config.env")
+client = foreign_dns_api.IranAgentClient(cfg.iran_agent_url, cfg.api_secret, timeout=6.0, tls_fingerprint=cfg.iran_tls_fingerprint)
+import json
+res = client._request("POST", sys.argv[1], json.loads(sys.argv[2]))
+print(res)
+PYEOF
+}
+
+disable_service() {
+  echo "[*] Disabling Gaming DNS cleanly (x-ui.db untouched)..."
+  if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    remote_iran_admin_call "/v1/admin/state" '{"enabled": false}' || true
+    systemctl stop gaming-dns-foreign.service 2>/dev/null || true
+    systemctl disable gaming-dns-foreign.service 2>/dev/null || true
+    if [[ -f "${BACKUP_DIR}/velora_index.orig.html" ]]; then
+      cp -a "${BACKUP_DIR}/velora_index.orig.html" "${VELORA_HTML}"
+    elif [[ -f "${BACKUP_DIR}/velora_index.nodns.html" ]]; then
+      cp -a "${BACKUP_DIR}/velora_index.nodns.html" "${VELORA_HTML}"
+    fi
+    touch "${VELORA_HTML}" 2>/dev/null || true
+    echo "  -> Foreign API stopped & ${VELORA_HTML} restored to normal mode."
+  fi
+
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    ipset flush dns_users 2>/dev/null || true
+    systemctl stop gaming-dns-iran.service 2>/dev/null || true
+    systemctl disable gaming-dns-iran.service 2>/dev/null || true
+    echo "  -> Iran Agent stopped & ipset dns_users flushed."
+  fi
+
+  if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    systemctl stop gaming-dns-sni.service 2>/dev/null || true
+    systemctl disable gaming-dns-sni.service 2>/dev/null || true
+    echo "  -> SNI usage meter stopped."
+  fi
+}
+
+enable_service() {
+  local repo_dir="$1"
+  echo "[*] Re-enabling Gaming DNS..."
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    systemctl enable --now gaming-dns-iran.service
+    systemctl restart gaming-dns-iran.service
+    echo "  -> Iran Agent started."
+  fi
+
+  if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    local port=""
+    port="$(grep -E '^SSL_CERT_FILE=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
+    local api_port_html=""
+    if [[ -n "${port}" ]] && grep -q '^LISTEN_HOST=0.0.0.0' /etc/gaming-dns-foreign/config.env; then
+      api_port_html="$(grep -E '^LISTEN_PORT=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
+    fi
+    python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+      --mode enable-html \
+      --input "${repo_dir}/index.html" \
+      --api-port "${api_port_html}" \
+      --output "${VELORA_HTML}"
+    chmod 0644 "${VELORA_HTML}"
+    systemctl enable --now gaming-dns-foreign.service
+    systemctl restart gaming-dns-foreign.service
+    sleep 1
+    remote_iran_admin_call "/v1/admin/state" '{"enabled": true}' || true
+    echo "  -> Foreign API started & Gaming DNS enabled in ${VELORA_HTML}."
+  fi
+
+  if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    systemctl enable --now gaming-dns-sni.service
+    echo "  -> SNI usage meter started."
+  fi
+}
+
+uninstall_service() {
+  local both="${1:-0}"
+  if [[ "${both}" -eq 0 && -t 0 ]]; then
+    echo "1) حذف فقط از همین سرور"
+    echo "2) حذف کامل از هر دو سرور (ایران + خارج)"
+    read -r -p "انتخاب کنید [1]: " choice </dev/tty
+    [[ "${choice}" == "2" ]] && both=1
+  fi
+
+  if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    if [[ "${both}" -eq 1 ]]; then
+      echo "[*] Requesting remote self-uninstall on Iran server..."
+      remote_iran_admin_call "/v1/admin/self-uninstall" '{"confirm": "UNINSTALL_GAMING_DNS"}' || \
+        echo "  [!] Could not reach Iran Agent remotely; run 'sudo bash install.sh --uninstall' on Iran server."
+      sleep 2
+    fi
+
+    systemctl stop gaming-dns-foreign.service 2>/dev/null || true
+    systemctl disable gaming-dns-foreign.service 2>/dev/null || true
+    rm -f /etc/systemd/system/gaming-dns-foreign.service
+    systemctl daemon-reload 2>/dev/null || true
+
+    if [[ -f "${BACKUP_DIR}/velora_index.orig.html" ]]; then
+      cp -a "${BACKUP_DIR}/velora_index.orig.html" "${VELORA_HTML}"
+    elif [[ -f "${BACKUP_DIR}/velora_index.nodns.html" ]]; then
+      cp -a "${BACKUP_DIR}/velora_index.nodns.html" "${VELORA_HTML}"
+    fi
+    touch "${VELORA_HTML}" 2>/dev/null || true
+
+    rm -rf /opt/gaming-dns-foreign /etc/gaming-dns-foreign /etc/nginx/snippets/gaming-dns-api.conf
+    echo "[+] Foreign Gaming DNS components removed (x-ui.db untouched, normal sub template preserved)."
+  fi
+
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    if [[ "${both}" -eq 1 ]]; then
+      local foreign_ip=""
+      foreign_ip="$(grep -E '^ALLOWED_FOREIGN_IPS=' /etc/gaming-dns-agent/config.env | cut -d= -f2- | cut -d, -f1)"
+      if [[ -n "${foreign_ip}" ]]; then
+        echo "  [i] Note: On Foreign server (${foreign_ip}), run: bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --uninstall"
+      fi
+    fi
+    if [[ -x /opt/gaming-dns-agent/self-uninstall.sh ]]; then
+      bash /opt/gaming-dns-agent/self-uninstall.sh
+    fi
+    echo "[+] Iran Gaming DNS components removed cleanly."
+  fi
+
+  if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    systemctl stop gaming-dns-sni.service 2>/dev/null || true
+    systemctl disable gaming-dns-sni.service 2>/dev/null || true
+    rm -f /etc/systemd/system/gaming-dns-sni.service
+    systemctl daemon-reload 2>/dev/null || true
+    if [[ -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
+      cp -a "${BACKUP_DIR}/nginx.conf.orig" /etc/nginx/nginx.conf
+      nginx -t && systemctl reload nginx || true
+    fi
+    rm -rf /opt/gaming-dns-sni /etc/gaming-dns-sni /var/lib/gaming-dns-sni /etc/logrotate.d/gaming-dns-sni
+    echo "[+] SNI Proxy usage meter removed cleanly."
+  fi
+
+  rm -rf "${BACKUP_DIR}"
+}
+
+show_status() {
+  echo "=== Gaming DNS Service Status ==="
+  for svc in gaming-dns-iran gaming-dns-foreign gaming-dns-sni unbound dnsdist nginx x-ui; do
+    if systemctl list-unit-files | grep -q "^${svc}\.service"; then
+      printf "  %-22s %s\n" "${svc}:" "$(systemctl is-active "${svc}" 2>/dev/null || echo inactive)"
+    fi
+  done
+  if [[ -f "${XUI_DB_DEFAULT}" ]]; then
+    inspect_xui_readonly "${XUI_DB_DEFAULT}"
+    echo "  velora template: $( [[ -f "${VELORA_HTML}" ]] && echo "PRESENT (${VELORA_HTML})" || echo "MISSING" )"
+  fi
+  if command -v ipset >/dev/null 2>&1 && ipset list dns_users >/dev/null 2>&1; then
+    echo "  ipset dns_users count: $(ipset list dns_users | awk '/Number of entries:/{print $4}')"
+  fi
+}
+
+main() {
+  require_root
+  local repo_dir
+  repo_dir="$(ensure_repo_sources)"
+
+  local action=""
+  local token=""
+  local both=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --setup-iran)    action="iran"; token="${2:-}"; shift 2 ;;
+      --setup-foreign) action="foreign"; token="${2:-}"; shift 2 ;;
+      --setup-sni)     action="sni"; token="${2:-}"; shift 2 ;;
+      --disable)       action="disable"; shift ;;
+      --enable)        action="enable"; shift ;;
+      --uninstall)     action="uninstall"; shift ;;
+      --both)          both=1; shift ;;
+      --status)        action="status"; shift ;;
+      -h|--help)
+        cat <<EOF
+Usage: sudo bash install.sh [option]
+  (no args)                 Interactive Persian menu
+  --setup-iran <TOKEN>      Configure Iran server from pairing token
+  --setup-foreign <TOKEN>   Configure Foreign 3X-UI server from pairing token
+  --setup-sni <TOKEN>       Configure SNI Proxy (:443 + 10GB meter)
+  --disable                 Temporarily disable Gaming DNS & restore normal sub page
+  --enable                  Re-enable Gaming DNS
+  --uninstall [--both]      Remove Gaming DNS (local or both servers; x-ui.db untouched)
+  --status                  Inspect services, 3X-UI read-only settings & ipset
+EOF
+        exit 0
+        ;;
+      *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+  done
+
+  if [[ -z "${action}" ]]; then
+    echo "=========================================================="
+    echo "        نصب و مدیریت جامع Gaming DNS + سنایی (3X-UI)"
+    echo "=========================================================="
+    echo "  1) راه‌اندازی سرور ایران (Unbound + dnsdist + ipset + Agent)"
+    echo "  2) راه‌اندازی سرور خارج — پنل سنایی 3X-UI (/etc/3x-ui/sub_templates/velora/)"
+    echo "  3) راه‌اندازی سرور پروکسی SNI گیمینگ (Nginx :443 + سهمیه ۱۰ گیگ)"
+    echo "  4) غیرفعال‌سازی موقت DNS گیمینگ (بازگشت صفحه ساب به حالت عادی)"
+    echo "  5) فعال‌سازی مجدد DNS گیمینگ"
+    echo "  6) حذف کامل سرویس (از این سرور یا هر دو سرور)"
+    echo "  7) بررسی وضعیت و تست کامل سرویس‌ها"
+    echo "  0) خروج"
+    echo "----------------------------------------------------------"
+    read -r -p "شماره گزینه را وارد کنید: " opt </dev/tty
+    case "${opt}" in
+      1) action="iran" ;;
+      2) action="foreign" ;;
+      3) action="sni" ;;
+      4) action="disable" ;;
+      5) action="enable" ;;
+      6) action="uninstall" ;;
+      7) action="status" ;;
+      0) exit 0 ;;
+      *) echo "گزینه نامعتبر!"; exit 1 ;;
+    esac
+  fi
+
+  case "${action}" in
+    iran)      setup_iran "${repo_dir}" "${token}" ;;
+    foreign)   setup_foreign "${repo_dir}" "${token}" ;;
+    sni)       setup_sni "${repo_dir}" "${token}" ;;
+    disable)   disable_service ;;
+    enable)    enable_service "${repo_dir}" ;;
+    uninstall) uninstall_service "${both}" ;;
+    status)    show_status ;;
+  esac
+}
+
+main "$@"
