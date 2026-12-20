@@ -184,6 +184,7 @@ Type=simple
 ExecStart=/usr/bin/python3 /opt/gaming-dns-foreign/foreign_dns_api.py --config /etc/gaming-dns-foreign/config.env
 Restart=always
 RestartSec=3
+RestartPreventExitStatus=2 98
 
 [Install]
 WantedBy=multi-user.target

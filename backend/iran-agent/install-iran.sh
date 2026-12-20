@@ -162,6 +162,7 @@ Type=simple
 ExecStart=/usr/bin/python3 /opt/gaming-dns-agent/iran_dns_agent.py --config /etc/gaming-dns-agent/config.env
 Restart=always
 RestartSec=3
+RestartPreventExitStatus=2 98
 NoNewPrivileges=false
 ProtectSystem=full
 ReadWritePaths=/var/lib/gaming-dns-agent /etc/iptables
