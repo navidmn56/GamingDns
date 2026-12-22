@@ -97,6 +97,7 @@ if [[ -z "${PUBLIC_IP}" ]]; then
   echo "ERROR: Could not detect this server's public IPv4. Pass --public-ip <IP>." >&2
   exit 1
 fi
+echo "WARNING: install-iran.sh is legacy plaintext HTTP mode. Prefer unified install.sh (HTTPS + TLS pinning + DROP firewall)." >&2
 echo "Detected public IPv4: ${PUBLIC_IP}"
 
 # Validate foreign IP(s)
@@ -121,6 +122,7 @@ LISTEN_PORT=${LISTEN_PORT}
 API_SECRET=${API_SECRET}
 ALLOWED_FOREIGN_IPS=${FOREIGN_IP}
 IPSET_NAME=${IPSET_NAME}
+IPSET_TTL_SECONDS=86400
 DB_PATH=/var/lib/gaming-dns-agent/state.db
 MAX_IPS_PER_SUB=${MAX_IPS}
 PERSIST_IPSET_FILE=/etc/iptables/ipsets

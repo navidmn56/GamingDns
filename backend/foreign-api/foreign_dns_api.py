@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import signal
 import socket
 import sqlite3
@@ -68,7 +69,50 @@ REASON_MESSAGES = {
         "سرویس DNS گیمینگ موقتاً توسط مدیر غیرفعال شده است.",
         "Gaming DNS service is temporarily disabled by the administrator.",
     ),
+    "ipv6_not_supported": (
+        "اتصال شما با IPv6 است. برای ثبت آی‌پی لطفاً موقتاً IPv6 را خاموش کنید یا از اینترنت IPv4 استفاده کنید.",
+        "Your connection uses IPv6. Please switch to IPv4 or disable IPv6 temporarily to register your IP.",
+    ),
 }
+
+EXPLICIT_NON_PUBLIC_V4_NETS = (
+    ipaddress.IPv4Network("100.64.0.0/10"),
+    ipaddress.IPv4Network("192.0.0.0/24"),
+    ipaddress.IPv4Network("192.0.2.0/24"),
+    ipaddress.IPv4Network("198.18.0.0/15"),
+    ipaddress.IPv4Network("198.51.100.0/24"),
+    ipaddress.IPv4Network("203.0.113.0/24"),
+)
+
+# Official Cloudflare edge IP ranges (https://www.cloudflare.com/ips/)
+CLOUDFLARE_NETWORKS = (
+    ipaddress.ip_network("173.245.48.0/20"),
+    ipaddress.ip_network("103.21.244.0/22"),
+    ipaddress.ip_network("103.22.200.0/22"),
+    ipaddress.ip_network("103.31.4.0/22"),
+    ipaddress.ip_network("141.101.64.0/18"),
+    ipaddress.ip_network("108.162.192.0/18"),
+    ipaddress.ip_network("190.93.240.0/20"),
+    ipaddress.ip_network("188.114.96.0/20"),
+    ipaddress.ip_network("197.234.240.0/22"),
+    ipaddress.ip_network("198.41.128.0/17"),
+    ipaddress.ip_network("162.158.0.0/15"),
+    ipaddress.ip_network("104.16.0.0/13"),
+    ipaddress.ip_network("104.24.0.0/14"),
+    ipaddress.ip_network("172.64.0.0/13"),
+    ipaddress.ip_network("131.0.72.0/22"),
+    ipaddress.ip_network("2400:cb00::/32"),
+    ipaddress.ip_network("2606:4700::/32"),
+    ipaddress.ip_network("2803:f800::/32"),
+    ipaddress.ip_network("2405:b500::/32"),
+    ipaddress.ip_network("2405:8100::/32"),
+    ipaddress.ip_network("2a06:98c0::/29"),
+    ipaddress.ip_network("2c0f:f248::/32"),
+)
+
+
+def is_cloudflare_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return any(ip_obj in net for net in CLOUDFLARE_NETWORKS)
 
 
 def parse_env_file(path: str) -> dict[str, str]:
@@ -97,7 +141,7 @@ def normalize_ip_str(raw: str) -> str:
 
 
 def is_public_ipv4(ip_obj: ipaddress.IPv4Address) -> bool:
-    return (
+    if not (
         ip_obj.is_global
         and not ip_obj.is_multicast
         and not ip_obj.is_unspecified
@@ -105,7 +149,9 @@ def is_public_ipv4(ip_obj: ipaddress.IPv4Address) -> bool:
         and not ip_obj.is_private
         and not ip_obj.is_link_local
         and not ip_obj.is_reserved
-    )
+    ):
+        return False
+    return not any(ip_obj in net for net in EXPLICIT_NON_PUBLIC_V4_NETS)
 
 
 def detect_local_public_ipv4s() -> set[str]:
@@ -182,6 +228,9 @@ class ForeignConfig:
     sync_interval_seconds: int
     rate_limit_per_min: int
     iran_tls_fingerprint: str = ""
+    trusted_proxy_ips: frozenset[str] = frozenset({"127.0.0.1", "::1"})
+    trust_cloudflare_headers: bool = False
+    allow_insecure_iran_tls: bool = False
 
     @classmethod
     def load(cls, config_file: str | None = None) -> "ForeignConfig":
@@ -202,6 +251,14 @@ class ForeignConfig:
             raise ValueError("IRAN_AGENT_URL must be set (use install-foreign.sh --pair <CODE>)")
         iran_host_ip = resolve_url_host_ipv4(iran_agent_url)
 
+        tls_fp = get("IRAN_TLS_FINGERPRINT", "").strip().lower().replace(":", "")
+        allow_insecure_tls = get("ALLOW_INSECURE_IRAN_TLS", "0").strip().lower() in ("1", "true", "yes", "on")
+        if iran_agent_url.lower().startswith("https://") and not tls_fp and not allow_insecure_tls:
+            raise ValueError(
+                "IRAN_TLS_FINGERPRINT is required for HTTPS IRAN_AGENT_URL "
+                "(re-pair with step [1] or set ALLOW_INSECURE_IRAN_TLS=1 only for debugging)"
+            )
+
         # Nothing is hardcoded: the Iran server (DNS) address comes from IRAN_AGENT_URL,
         # and this server's own public IPs are detected live. Both are rejected as
         # customer IPs. KNOWN_VPN_IPS / SERVER_PUBLIC_IP only add extra entries.
@@ -216,11 +273,19 @@ class ForeignConfig:
         if not dns_primary_ip:
             raise ValueError("Could not determine DNS primary IP; set DNS_PRIMARY_IP")
 
-        trust_raw = get("TRUST_PROXY_HEADERS", "true").strip().lower()
+        listen_host = get("LISTEN_HOST", "127.0.0.1").strip() or "127.0.0.1"
+        try:
+            default_trust = "true" if ipaddress.ip_address(listen_host).is_loopback else "false"
+        except ValueError:
+            default_trust = "false"
+        trust_raw = get("TRUST_PROXY_HEADERS", default_trust).strip().lower()
         trust_proxy_headers = trust_raw in ("1", "true", "yes", "on")
 
+        trusted_proxies = parse_ip_set(get("TRUSTED_PROXY_IPS", "127.0.0.1,::1")) or {"127.0.0.1", "::1"}
+        trust_cf = get("TRUST_CLOUDFLARE_HEADERS", "false").strip().lower() in ("1", "true", "yes", "on")
+
         return cls(
-            listen_host=get("LISTEN_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            listen_host=listen_host,
             listen_port=int(get("LISTEN_PORT", "8787")),
             ssl_cert_file=get("SSL_CERT_FILE", "").strip(),
             ssl_key_file=get("SSL_KEY_FILE", "").strip(),
@@ -232,10 +297,13 @@ class ForeignConfig:
             max_ips_per_sub=max(1, min(10, int(get("MAX_IPS_PER_SUB", "2")))),
             trust_proxy_headers=trust_proxy_headers,
             known_vpn_ips=frozenset(known_vpn),
-            cors_allow_origin=get("CORS_ALLOW_ORIGIN", "*").strip() or "*",
+            cors_allow_origin=get("CORS_ALLOW_ORIGIN", "").strip(),
             sync_interval_seconds=max(0, int(get("SYNC_INTERVAL_SECONDS", "300"))),
             rate_limit_per_min=max(1, int(get("RATE_LIMIT_PER_MIN", "30"))),
-            iran_tls_fingerprint=get("IRAN_TLS_FINGERPRINT", "").strip().lower().replace(":", ""),
+            iran_tls_fingerprint=tls_fp,
+            trusted_proxy_ips=frozenset(trusted_proxies),
+            trust_cloudflare_headers=trust_cf,
+            allow_insecure_iran_tls=allow_insecure_tls,
         )
 
 
@@ -254,8 +322,12 @@ def compute_hmac_signature(
     method: str,
     path_with_query: str,
     body_bytes: bytes,
+    nonce: str = "",
 ) -> str:
-    canonical = f"{timestamp}.{method.upper()}.{path_with_query}.{body_bytes.decode('utf-8')}"
+    if nonce:
+        canonical = f"{timestamp}.{nonce}.{method.upper()}.{path_with_query}.{body_bytes.decode('utf-8')}"
+    else:
+        canonical = f"{timestamp}.{method.upper()}.{path_with_query}.{body_bytes.decode('utf-8')}"
     return hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -275,11 +347,13 @@ class IranAgentClient:
         api_secret: str,
         timeout: float = 8.0,
         tls_fingerprint: str = "",
+        allow_insecure_tls: bool = False,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_secret = api_secret
         self.timeout = timeout
         self.tls_fingerprint = tls_fingerprint.lower().replace(":", "").strip()
+        self.allow_insecure_tls = allow_insecure_tls
 
     def _request(self, method: str, path_with_query: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         body_bytes = b""
@@ -289,8 +363,10 @@ class IranAgentClient:
             headers["Content-Type"] = "application/json; charset=utf-8"
 
         ts = int(time.time())
-        sig = compute_hmac_signature(self.api_secret, ts, method, path_with_query, body_bytes)
+        nonce = secrets.token_hex(12)
+        sig = compute_hmac_signature(self.api_secret, ts, method, path_with_query, body_bytes, nonce=nonce)
         headers["X-Timestamp"] = str(ts)
+        headers["X-Nonce"] = nonce
         headers["X-Signature"] = sig
 
         parsed = urllib.parse.urlsplit(self.base_url)
@@ -300,7 +376,10 @@ class IranAgentClient:
         full_path = f"{base_path}{path_with_query}"
 
         if parsed.scheme == "https":
+            if not self.tls_fingerprint and not self.allow_insecure_tls:
+                raise IranAgentError(HTTPStatus.BAD_GATEWAY, "Refusing HTTPS Iran agent connection without TLS fingerprint pin")
             ctx = ssl._create_unverified_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             conn: http.client.HTTPConnection = http.client.HTTPSConnection(
                 host, port, timeout=self.timeout, context=ctx
             )
@@ -362,6 +441,18 @@ class IranAgentClient:
 
     def revoke_batch(self, sub_ids: list[str]) -> dict[str, Any]:
         return self._request("POST", "/v1/revoke-batch", {"revoke_sub_ids": sub_ids})
+
+    def rotate_doh(self, sub_id: str) -> dict[str, Any]:
+        return self._request("POST", "/v1/doh/rotate", {"sub_id": sub_id})
+
+    def set_doh_mode(self, sub_id: str, ip_lock: bool) -> dict[str, Any]:
+        return self._request("POST", "/v1/doh/mode", {"sub_id": sub_id, "ip_lock": bool(ip_lock)})
+
+    def canary_start(self, sub_id: str, ip: str = "") -> dict[str, Any]:
+        return self._request("POST", "/v1/canary/start", {"sub_id": sub_id, "ip": ip})
+
+    def canary_check(self, sub_id: str, nonce: str, ip: str = "") -> dict[str, Any]:
+        return self._request("POST", "/v1/canary/check", {"sub_id": sub_id, "nonce": nonce, "ip": ip})
 
 
 class XuiSubscriptionChecker:
@@ -728,10 +819,15 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
         LOG.info("%s - %s", self.client_address[0], format % args)
 
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", self.server.cfg.cors_allow_origin)
+        origin = (self.server.cfg.cors_allow_origin or "").strip()
+        if not origin:
+            return
+        self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Max-Age", "86400")
+        if origin != "*":
+            self.send_header("Vary", "Origin")
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -746,20 +842,53 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
 
     def _extract_client_ip_info(self) -> dict[str, Any]:
         peer_raw = self.client_address[0]
+        peer_addr: ipaddress.IPv4Address | ipaddress.IPv6Address | None = None
         try:
             peer_norm = normalize_ip_str(peer_raw)
             peer_addr = ipaddress.ip_address(peer_norm)
-            peer_is_local = peer_addr.is_loopback or peer_addr.is_private
         except ValueError:
             peer_norm = peer_raw
-            peer_is_local = False
+
+        trusted_proxies = self.server.cfg.trusted_proxy_ips
+        peer_is_trusted_proxy = peer_norm in trusted_proxies
+        peer_is_cloudflare = bool(
+            self.server.cfg.trust_cloudflare_headers
+            and peer_addr is not None
+            and is_cloudflare_ip(peer_addr)
+        )
+        trust_cf_headers = bool(
+            self.server.cfg.trust_cloudflare_headers
+            and (peer_is_cloudflare or (self.server.cfg.trust_proxy_headers and peer_is_trusted_proxy))
+        )
 
         candidate_raw = peer_norm
-        if self.server.cfg.trust_proxy_headers and peer_is_local:
+        if peer_is_cloudflare:
             cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+            if cf_ip:
+                candidate_raw = cf_ip
+        elif self.server.cfg.trust_proxy_headers and peer_is_trusted_proxy:
+            cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip() if trust_cf_headers else ""
             real_ip = (self.headers.get("X-Real-IP") or "").strip()
-            xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-            for header_val in (cf_ip, real_ip, xff):
+            # Walk X-Forwarded-For right-to-left and pick the first untrusted hop (never the client-spoofable leftmost value).
+            xff_picked = ""
+            raw_xff = self.headers.get("X-Forwarded-For") or ""
+            if raw_xff:
+                for part in reversed(raw_xff.split(",")):
+                    hop = part.strip()
+                    if not hop:
+                        continue
+                    try:
+                        hop_norm = normalize_ip_str(hop)
+                        hop_addr = ipaddress.ip_address(hop_norm)
+                    except ValueError:
+                        continue
+                    if hop_norm in trusted_proxies:
+                        continue
+                    if trust_cf_headers and is_cloudflare_ip(hop_addr):
+                        continue
+                    xff_picked = hop_norm
+                    break
+            for header_val in (cf_ip, real_ip, xff_picked):
                 if header_val:
                     candidate_raw = header_val
                     break
@@ -780,7 +909,7 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
         except ValueError:
             pass
 
-        country_hint = (self.headers.get("CF-IPCountry") or "").strip().upper()
+        country_hint = (self.headers.get("CF-IPCountry") or "").strip().upper() if trust_cf_headers else ""
         is_vpn_warning = False
         if detected_ip and self.server.is_vpn_ip(detected_ip):
             is_vpn_warning = True
@@ -937,6 +1066,11 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
             dns_quota_bytes = 10 * 1024 * 1024 * 1024
             dns_quota_exceeded = False
             service_enabled = True
+            doh_enabled = False
+            doh_domain = ""
+            doh_url_primary = ""
+            doh_url_secondary = ""
+            doh_ip_lock = True
             if sub_status["active"]:
                 try:
                     iran_data = self.server.iran_client.get_sub(
@@ -949,6 +1083,11 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     dns_quota_bytes = int(iran_data.get("quota_bytes", dns_quota_bytes))
                     dns_quota_exceeded = bool(iran_data.get("quota_exceeded", False))
                     service_enabled = bool(iran_data.get("service_enabled", True))
+                    doh_enabled = bool(iran_data.get("doh_enabled", False))
+                    doh_domain = str(iran_data.get("doh_domain") or "")
+                    doh_url_primary = str(iran_data.get("doh_url_primary") or "")
+                    doh_url_secondary = str(iran_data.get("doh_url_secondary") or "")
+                    doh_ip_lock = bool(iran_data.get("doh_ip_lock", True))
                 except IranAgentError as exc:
                     LOG.warning("Iran agent get_sub failed for %s: %s", sub_id, exc.detail)
                     self._send_json(
@@ -985,6 +1124,11 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "dns_quota_bytes": dns_quota_bytes,
                     "dns_quota_exceeded": dns_quota_exceeded,
                     "service_enabled": service_enabled,
+                    "doh_enabled": doh_enabled,
+                    "doh_domain": doh_domain,
+                    "doh_url_primary": doh_url_primary,
+                    "doh_url_secondary": doh_url_secondary,
+                    "doh_ip_lock": doh_ip_lock,
                 },
             )
             return
@@ -995,7 +1139,15 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
 
-        if path not in ("/api/dns/register", "/api/dns/remove", "/api/dns/test"):
+        if path not in (
+            "/api/dns/register",
+            "/api/dns/remove",
+            "/api/dns/test",
+            "/api/dns/doh/rotate",
+            "/api/dns/doh/mode",
+            "/api/dns/canary/start",
+            "/api/dns/canary/check",
+        ):
             self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
             return
 
@@ -1073,11 +1225,22 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            # Enforce automatic IP detection: accept body IP only when server saw IPv6/no IPv4.
-            fallback_ip = str(body.get("ip") or "").strip() if not ip_info["detected_ip"] else ""
-            target_ip = ip_info["detected_ip"] or fallback_ip
+            # Never trust a client-supplied IP from the JSON body; only register the verified socket/proxy IPv4.
+            target_ip = ip_info["detected_ip"]
 
             if not target_ip:
+                if ip_info["ipv6_client"]:
+                    msg_fa, msg_en = REASON_MESSAGES["ipv6_not_supported"]
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {
+                            "ok": False,
+                            "error": "ipv6_not_supported",
+                            "message_fa": msg_fa,
+                            "message_en": msg_en,
+                        },
+                    )
+                    return
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
                     {
@@ -1170,21 +1333,94 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "dns_used_bytes": int(iran_resp.get("used_bytes", 0)),
                     "dns_quota_bytes": int(iran_resp.get("quota_bytes", 10 * 1024 * 1024 * 1024)),
                     "dns_quota_exceeded": bool(iran_resp.get("quota_exceeded", False)),
+                    "doh_enabled": bool(iran_resp.get("doh_enabled", False)),
+                    "doh_domain": str(iran_resp.get("doh_domain") or ""),
+                    "doh_url_primary": str(iran_resp.get("doh_url_primary") or ""),
+                    "doh_url_secondary": str(iran_resp.get("doh_url_secondary") or ""),
+                    "doh_ip_lock": bool(iran_resp.get("doh_ip_lock", True)),
                 },
             )
             return
 
+        if path == "/api/dns/doh/rotate":
+            if not sub_status["exists"] or not sub_status["active"]:
+                self._send_inactive_sub_error(sub_status["reason"])
+                return
+            try:
+                resp = self.server.iran_client.rotate_doh(sub_id)
+            except IranAgentError as exc:
+                LOG.warning("Iran agent rotate_doh failed: %s", exc.detail)
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {
+                        "ok": False,
+                        "error": "iran_agent_unreachable",
+                        "message_fa": "ساخت لینک جدید DoH انجام نشد؛ دوباره تلاش کنید.",
+                        "message_en": "Failed to rotate DoH link; please try again.",
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.OK, resp)
+            return
+
+        if path == "/api/dns/doh/mode":
+            if not sub_status["exists"] or not sub_status["active"]:
+                self._send_inactive_sub_error(sub_status["reason"])
+                return
+            try:
+                resp = self.server.iran_client.set_doh_mode(sub_id, bool(body.get("ip_lock", True)))
+            except IranAgentError as exc:
+                LOG.warning("Iran agent set_doh_mode failed: %s", exc.detail)
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {
+                        "ok": False,
+                        "error": "iran_agent_unreachable",
+                        "message_fa": "تغییر تنظیم قفل IP انجام نشد.",
+                        "message_en": "Failed to update DoH IP lock mode.",
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.OK, resp)
+            return
+
+        if path == "/api/dns/canary/start":
+            if not sub_status["exists"]:
+                self._send_inactive_sub_error("not_found")
+                return
+            try:
+                resp = self.server.iran_client.canary_start(sub_id, ip=ip_info["detected_ip"])
+            except IranAgentError as exc:
+                LOG.warning("Iran agent canary_start failed: %s", exc.detail)
+                self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "iran_agent_unreachable"})
+                return
+            self._send_json(HTTPStatus.OK, resp)
+            return
+
+        if path == "/api/dns/canary/check":
+            if not sub_status["exists"]:
+                self._send_inactive_sub_error("not_found")
+                return
+            nonce = str(body.get("nonce") or "").strip().lower()
+            if not re.fullmatch(r"[a-f0-9]{16,32}", nonce):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid_nonce"})
+                return
+            try:
+                resp = self.server.iran_client.canary_check(sub_id, nonce, ip=ip_info["detected_ip"])
+            except IranAgentError as exc:
+                if exc.status == HTTPStatus.NOT_FOUND:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "canary_not_found"})
+                    return
+                LOG.warning("Iran agent canary_check failed: %s", exc.detail)
+                self._send_json(HTTPStatus.BAD_GATEWAY, {"ok": False, "error": "iran_agent_unreachable"})
+                return
+            status_c = HTTPStatus.OK if resp.get("ok") else HTTPStatus.NOT_FOUND
+            self._send_json(status_c, resp)
+            return
+
         if path == "/api/dns/test":
-            fallback_ip = str(body.get("ip") or "").strip() if not ip_info["detected_ip"] else ""
-            raw_target = ip_info["detected_ip"] or fallback_ip
-            clean_target = ""
-            if raw_target:
-                try:
-                    addr = ipaddress.IPv4Address(raw_target)
-                    if is_public_ipv4(addr):
-                        clean_target = str(addr)
-                except ValueError:
-                    clean_target = ""
+            # Strictly use verified socket/proxy IPv4 — never trust body["ip"].
+            clean_target = ip_info["detected_ip"]
 
             iran_test: dict[str, Any] = {}
             iran_reachable = True
@@ -1368,6 +1604,7 @@ def create_server(cfg: ForeignConfig) -> tuple[ForeignHTTPServer, RevocationWork
         cfg.iran_agent_url,
         cfg.api_secret,
         tls_fingerprint=cfg.iran_tls_fingerprint,
+        allow_insecure_tls=cfg.allow_insecure_iran_tls,
     )
     limiter = SlidingWindowRateLimiter(cfg.rate_limit_per_min)
     server = ForeignHTTPServer(
@@ -1380,6 +1617,7 @@ def create_server(cfg: ForeignConfig) -> tuple[ForeignHTTPServer, RevocationWork
     )
     if cfg.ssl_cert_file and cfg.ssl_key_file:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(certfile=cfg.ssl_cert_file, keyfile=cfg.ssl_key_file)
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
     try:

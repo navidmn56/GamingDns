@@ -53,6 +53,16 @@ def http_json(
     payload: dict | None = None,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, dict]:
+    code, body, _ = http_json_full(method, url, payload=payload, headers=headers)
+    return code, body
+
+
+def http_json_full(
+    method: str,
+    url: str,
+    payload: dict | None = None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, dict, dict[str, str]]:
     data = None
     req_headers = dict(headers or {})
     if payload is not None:
@@ -62,10 +72,12 @@ def http_json(
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
             raw = resp.read().decode("utf-8")
-            return resp.status, (json.loads(raw) if raw else {})
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+            return resp.status, (json.loads(raw) if raw else {}), resp_headers
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
-        return exc.code, (json.loads(raw) if raw else {})
+        resp_headers = {k.lower(): v for k, v in exc.headers.items()}
+        return exc.code, (json.loads(raw) if raw else {}), resp_headers
 
 
 def create_mock_xui_db(db_path: Path) -> int:
@@ -251,7 +263,56 @@ def test_config_renderer(tmp: Path) -> None:
     domains_file = ROOT_DIR / "shared" / "gaming_domains.txt"
     redirected, direct = render_dns_configs.load_domains(domains_file)
     assert "ea.com" in redirected and "riotgames.com" in redirected and "supercell.com" in redirected
-    assert "dl.playstation.net" in direct and "steamcontent.com" in direct
+    for must_game in (
+        "steampowered.com",
+        "csgo.com",
+        "pubgmobile.com",
+        "arenabreakout.com",
+        "arenabreakoutinfinite.com",
+        "playdeltaforce.com",
+        "levelinfinite.com",
+        "proximabeta.com",
+        "igamecj.com",
+        "marvelrivals.com",
+        "standoff2.com",
+        "garena.com",
+        "minecraftservices.com",
+        "easports.com",
+        "mihoyo.com",
+    ):
+        assert must_game in redirected, f"Missing game domain: {must_game}"
+    for must_direct in (
+        "dl.playstation.net",
+        "steamcontent.com",
+        "fastly-download.epicgames.com",
+        "cloudfront-download.epicgames.com",
+        "blzddist1-a.akamaihd.net",
+    ):
+        assert must_direct in direct, f"Missing @direct CDN bypass: {must_direct}"
+
+    doh_dnsdist = render_dns_configs.render_dnsdist_config(
+        unbound_port=5353,
+        doh_enabled=True,
+        doh_domain="dns.example.net",
+        doh_listen_port=8053,
+    )
+    assert 'addDOHLocal("127.0.0.1:8053"' in doh_dnsdist
+    assert "0.0.0.0:8053" not in doh_dnsdist
+    assert "trustForwardedForHeader=true" in doh_dnsdist
+    assert "exactPathMatching=false" in doh_dnsdist
+    assert "gamingAuthAndCanary" in doh_dnsdist and "recordCanary" in doh_dnsdist
+
+    doh_nginx = render_dns_configs.render_nginx_doh_conf(
+        "dns.example.net",
+        "/etc/letsencrypt/live/dns.example.net/fullchain.pem",
+        "/etc/letsencrypt/live/dns.example.net/privkey.pem",
+        doh_listen_port=8053,
+    )
+    assert "proxy_pass http://127.0.0.1:8053;" in doh_nginx
+    assert "proxy_set_header X-Forwarded-For $remote_addr;" in doh_nginx
+    assert 'proxy_set_header CF-Connecting-IP "";' in doh_nginx
+    assert "proxy_add_x_forwarded_for" not in doh_nginx
+    assert "return 444;" in doh_nginx
 
     unbound_txt = render_dns_configs.render_unbound_config(redirected, direct, "93.184.216.34", enable_dot=True)
     assert 'local-zone: "dl.playstation.net." transparent' in unbound_txt
@@ -280,8 +341,26 @@ def test_config_renderer(tmp: Path) -> None:
     map_txt = render_dns_configs.render_nginx_map(redirected, direct)
     assert '.ea.com $ssl_preread_server_name;' in map_txt
     assert 'dl.playstation.net "";' in map_txt
+    assert '*.dl.playstation.net "";' in map_txt
+
+    stream_txt = render_dns_configs.render_nginx_stream_conf()
+    assert 'default "";' in stream_txt
+    assert "preread_timeout 5s;" in stream_txt
+    assert "cloudflare.com" not in stream_txt and "fastly.net" not in stream_txt
+
+    # Broad shared CDN roots must be refused in redirected SNI whitelist
+    for bad_cdn in ("cloudflare.com", "fastly.net", "akamaized.net", "cloudfront.net"):
+        bad_file = tmp / f"bad-{bad_cdn}.txt"
+        bad_file.write_text(f"{bad_cdn}\n", encoding="utf-8")
+        rejected = False
+        try:
+            render_dns_configs.load_domains(bad_file)
+        except ValueError:
+            rejected = True
+        assert rejected, f"Expected load_domains to reject shared CDN root {bad_cdn}"
 
     html_src = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+    assert "api4.ipify.org" not in html_src, "External ipify fallback must stay removed"
     disabled_html = render_dns_configs.transform_sub_html(html_src, enable=False)
     assert "enabled: false" in disabled_html
     assert 'id="gamingDnsCard" aria-label="Gaming DNS" style="display:none !important;"' in disabled_html
@@ -355,6 +434,8 @@ def run_tests() -> None:
         if openssl_bin:
             mock_tls_sock, mock_tls_port, tls_stop = start_mock_tls_server(str(cert_file), str(key_file))
 
+        dns_state_lua = tmp / "gaming-dns-state.lua"
+        canary_log = tmp / "canary.log"
         iran_cfg = iran_dns_agent.AgentConfig(
             listen_host="127.0.0.1",
             listen_port=0,
@@ -373,6 +454,9 @@ def run_tests() -> None:
             dns_test_host="127.0.0.1",
             dns_test_port=mock_dns_port,
             sni_test_port=mock_tls_port,
+            doh_domain="dns.example.net",
+            dnsdist_state_file=str(dns_state_lua),
+            canary_log_file=str(canary_log),
         )
         iran_srv = iran_dns_agent.create_server(iran_cfg)
         iran_port = iran_srv.server_address[1]
@@ -394,7 +478,7 @@ def run_tests() -> None:
             max_ips_per_sub=2,
             trust_proxy_headers=True,
             known_vpn_ips=frozenset(),
-            cors_allow_origin="*",
+            cors_allow_origin="",
             sync_interval_seconds=0,
             rate_limit_per_min=100,
             iran_tls_fingerprint=tls_fp,
@@ -406,9 +490,10 @@ def run_tests() -> None:
         foreign_thread.start()
 
         try:
-            # 1. Health endpoint + TLS pinning verification + strict read-only x-ui.db guard
-            code, body = http_json("GET", f"{foreign_url}/api/dns/health")
+            # 1. Health endpoint + TLS pinning verification + strict read-only x-ui.db guard + no wildcard CORS
+            code, body, resp_hdrs = http_json_full("GET", f"{foreign_url}/api/dns/health")
             assert code == 200 and body["ok"] and body["xui_db"] and body["iran_agent"], (code, body)
+            assert "access-control-allow-origin" not in resp_hdrs, resp_hdrs
             with contextlib.closing(foreign_srv.checker._connect_ro()) as ro_conn:
                 ro_blocked = False
                 try:
@@ -425,6 +510,43 @@ def run_tests() -> None:
                 except foreign_dns_api.IranAgentError:
                     pin_failed = True
                 assert pin_failed, "Expected TLS fingerprint mismatch to raise IranAgentError"
+
+                no_pin_client = foreign_dns_api.IranAgentClient(iran_url, secret, tls_fingerprint="")
+                no_pin_failed = False
+                try:
+                    no_pin_client.health()
+                except foreign_dns_api.IranAgentError:
+                    no_pin_failed = True
+                assert no_pin_failed, "Expected HTTPS IranAgentClient without pin to refuse connection"
+
+                no_pin_sni = sni_usage_agent.PinnedIranUsageClient(iran_url, secret, tls_fingerprint="")
+                no_pin_sni_failed = False
+                try:
+                    no_pin_sni.get_allowed_ips()
+                except ssl.SSLError:
+                    no_pin_sni_failed = True
+                assert no_pin_sni_failed, "Expected HTTPS PinnedIranUsageClient without pin to refuse connection"
+
+            # 1b. HMAC replay cache rejects replayed signed POST request
+            rc = iran_dns_agent.ReplayCache(ttl_seconds=60)
+            now_t = int(time.time())
+            r_body = b'{"usage":{}}'
+            r_sig = iran_dns_agent.compute_hmac_signature(secret, now_t, "POST", "/v1/usage", r_body, nonce="nonce12345678")
+            ok1, _ = iran_dns_agent.verify_hmac(
+                secret, "POST", "/v1/usage", r_body, str(now_t), r_sig, now_ts=now_t, nonce_header="nonce12345678", replay_cache=rc, check_replay=True
+            )
+            ok2, msg2 = iran_dns_agent.verify_hmac(
+                secret, "POST", "/v1/usage", r_body, str(now_t), r_sig, now_ts=now_t, nonce_header="nonce12345678", replay_cache=rc, check_replay=True
+            )
+            assert ok1 is True and ok2 is False and "replay" in msg2.lower(), (ok1, ok2, msg2)
+
+            # 1c. Iran Agent fails closed when ALLOWED_FOREIGN_IPS is empty for non-loopback peer
+            dummy_handler = object.__new__(iran_dns_agent.IranAgentHandler)
+            dummy_handler.server = iran_srv
+            dummy_handler.client_address = ("5.120.99.99", 12345)
+            assert dummy_handler._check_peer_ip() is False
+            dummy_handler.client_address = ("127.0.0.1", 12345)
+            assert dummy_handler._check_peer_ip() is True
 
             # 2. Unsigned & tampered HMAC requests to Iran Agent must fail (401)
             unauth_client = foreign_dns_api.IranAgentClient(iran_url, "wrong_secret_0123456789", tls_fingerprint=tls_fp)
@@ -478,17 +600,70 @@ def run_tests() -> None:
             )
             assert code == 200 and "5.120.10.2" not in iran_srv.store.ipset.dry_run_ips, (code, body)
 
-            # 5. Private IPs and dynamically synced server/SNI-proxy IPs rejected with 400
-            for bad_ip in ("192.168.1.1", "127.0.0.1", "93.184.216.34", "93.184.216.35"):
+            # 5. Private/CGNAT/test-net IPs and dynamically synced server/SNI-proxy IPs rejected with 400
+            for bad_ip in ("192.168.1.1", "127.0.0.1", "100.64.0.1", "198.18.0.1", "192.0.2.1", "93.184.216.34", "93.184.216.35"):
                 code, body = http_json(
                     "POST",
                     f"{foreign_url}/api/dns/register",
                     {"sub_id": "sub-active-1", "ip": bad_ip},
-                    headers={"X-Real-IP": bad_ip} if bad_ip in ("93.184.216.34", "93.184.216.35") else None,
+                    headers={"X-Real-IP": bad_ip},
                 )
                 assert code == 400, f"Expected 400 for bad_ip={bad_ip}, got {code} {body}"
                 if bad_ip in ("93.184.216.34", "93.184.216.35"):
                     assert body.get("error") == "vpn_ip_rejected", body
+
+            # 5b. Anti-spoofing: spoofed CF-Connecting-IP / CF-IPCountry ignored when trust_cloudflare_headers=False
+            code, body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-active-1"},
+                headers={"CF-Connecting-IP": "5.120.10.88", "CF-IPCountry": "US"},
+            )
+            assert code == 400 and body.get("error") == "ip_required", (code, body)
+            assert "5.120.10.88" not in iran_srv.store.ipset.dry_run_ips
+
+            code, body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-active-1"},
+                headers={"CF-Connecting-IP": "5.120.10.88", "CF-IPCountry": "IR", "X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 200 and body["registered_ip"] == "5.120.10.3", (code, body)
+            assert "5.120.10.88" not in iran_srv.store.ipset.dry_run_ips
+
+            # 5c. Anti-spoofing: X-Forwarded-For uses rightmost untrusted hop (never leftmost)
+            code, body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-active-1"},
+                headers={"X-Forwarded-For": "5.120.10.91, 5.120.10.3, 127.0.0.1"},
+            )
+            assert code == 200 and body["registered_ip"] == "5.120.10.3", (code, body)
+            assert "5.120.10.91" not in iran_srv.store.ipset.dry_run_ips
+
+            # 5d. Anti-spoofing: blind body["ip"] rejected when client presents IPv6
+            code, body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-active-1", "ip": "5.120.10.77"},
+                headers={"X-Real-IP": "2001:db8::1"},
+            )
+            assert code == 400 and body.get("error") == "ipv6_not_supported", (code, body)
+            assert "5.120.10.77" not in iran_srv.store.ipset.dry_run_ips
+
+            # 5e. Direct trust_proxy_headers=False ignores X-Real-IP & X-Forwarded-For
+            old_trust = foreign_srv.cfg
+            foreign_srv.cfg = foreign_dns_api.ForeignConfig(**{**old_trust.__dict__, "trust_proxy_headers": False})
+            try:
+                code, body = http_json(
+                    "POST",
+                    f"{foreign_url}/api/dns/register",
+                    {"sub_id": "sub-active-1", "ip": "5.120.10.66"},
+                    headers={"X-Real-IP": "5.120.10.66", "X-Forwarded-For": "5.120.10.66"},
+                )
+                assert code == 400 and body.get("error") == "ip_required", (code, body)
+            finally:
+                foreign_srv.cfg = old_trust
 
             # 6. Inactive & unknown subscriptions rejected (403 / 404)
             for inactive_sub, expected_code in (
@@ -605,13 +780,38 @@ def run_tests() -> None:
             redacted = diagnostics.redact_secrets('bash install.sh --setup-foreign "eyJ1IjoiYWJjZGVmZ2hpamtsbW5vcCJ9" API_SECRET=0123456789abcdef')
             assert "eyJ1Ijoi" not in redacted and "0123456789abcdef" not in redacted and "<REDACTED>" in redacted, redacted
 
-            # 8. SNI usage log parsing + 10GB quota enforcement + renewal cycle reset
+            # 8. SNI usage log parsing + crash-safe durable pending + allowed-ips sync + 10GB quota + renewal reset
             usage_parsed = sni_usage_agent.parse_usage_lines(
-                ["5.120.10.3 300 200 200\n", "127.0.0.1 9999 0 200\n", "bad line\n"]
+                ["5.120.10.3 300 200 200\n", "127.0.0.1 9999 0 200\n", "100.64.0.5 500 500 200\n", "5.120.10.3 -5 100 200\n", "bad line\n"]
             )
             assert usage_parsed == {"5.120.10.3": 500}, usage_parsed
 
+            # Crash-safe LogTailer persists pending deltas alongside offset until cleared
+            sni_log = tmp / "sni-usage.log"
+            sni_state = tmp / "sni-offset.json"
+            sni_log.write_text("5.120.10.3 150 50 200\n", encoding="utf-8")
+            tailer1 = sni_usage_agent.LogTailer(str(sni_log), str(sni_state))
+            assert tailer1.read_new_usage() == {"5.120.10.3": 200}
+            # Simulate restart before upload completed
+            tailer2 = sni_usage_agent.LogTailer(str(sni_log), str(sni_state))
+            assert tailer2.pending == {"5.120.10.3": 200}, tailer2.pending
+            tailer2.clear_pending_and_save({"5.120.10.3": 200})
+            tailer3 = sni_usage_agent.LogTailer(str(sni_log), str(sni_state))
+            assert tailer3.pending == {}, tailer3.pending
+
             sni_client = sni_usage_agent.PinnedIranUsageClient(iran_url, secret, tls_fingerprint=tls_fp)
+            snap1 = sni_client.get_allowed_ips(since_version=-1)
+            assert snap1["ok"] and snap1["changed"] is True and "5.120.10.3" in snap1["ips"], snap1
+            snap2 = sni_client.get_allowed_ips(since_version=snap1["version"])
+            assert snap2["ok"] and snap2["changed"] is False and "ips" not in snap2, snap2
+
+            sni_ipset = sni_usage_agent.SniIpsetController(dry_run=True)
+            cnt = sni_ipset.sync_allowed_ips(["5.120.10.3", "127.0.0.1", "100.64.0.1", "bad"])
+            assert cnt == 1 and sni_ipset.dry_run_ips == {"5.120.10.3"}, sni_ipset.dry_run_ips
+
+            u_untracked = sni_client.post_usage({"5.120.200.200": 777})
+            assert u_untracked["untracked_bytes"] == 777, u_untracked
+
             u_res = sni_client.post_usage(usage_parsed)
             assert u_res["ok"] and u_res["evicted_subs"] == [], u_res
 
@@ -674,13 +874,102 @@ def run_tests() -> None:
             admin_client._request("POST", "/v1/admin/state", {"enabled": True})
             assert "5.120.10.3" in iran_srv.store.ipset.dry_run_ips
 
-            # 10. Expire sub-active-1 in x-ui.db and verify revocation sweep removes its IP
+            # 10. ipset TTL expiry reaper removes expired entries automatically
+            old_exp = int(time.time()) - 10
+            with iran_srv.store._lock, iran_srv.store._conn:
+                iran_srv.store._conn.execute(
+                    "UPDATE sub_ips SET expires_at = ? WHERE sub_id = ? AND ip = ?;",
+                    (old_exp, "sub-active-1", "5.120.10.3"),
+                )
+            expired_out = iran_srv.store.purge_expired_ips()
+            assert "5.120.10.3" in expired_out and "5.120.10.3" not in iran_srv.store.ipset.dry_run_ips, expired_out
+
+            # Re-register and test quota_bytes sync when config changes
+            code, body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-active-1"},
+                headers={"X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 200 and "5.120.10.3" in iran_srv.store.ipset.dry_run_ips, (code, body)
+            old_iran_cfg = iran_srv.store.cfg
+            iran_srv.store.cfg = iran_dns_agent.AgentConfig(**{**old_iran_cfg.__dict__, "dns_quota_bytes": 2000})
+            try:
+                synced_u = iran_srv.store.sync_cycle_and_get_usage("sub-active-1")
+                assert synced_u["quota_bytes"] == 2000, synced_u
+            finally:
+                iran_srv.store.cfg = old_iran_cfg
+
+            # 10b. DoH token links, rotation, IP-lock toggle, Lua state sync & DNS canary probe
+            code, st_body = http_json(
+                "GET",
+                f"{foreign_url}/api/dns/status?sub_id=sub-active-1",
+                headers={"X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 200 and st_body["doh_enabled"] is True, (code, st_body)
+            assert st_body["doh_url_primary"].startswith("https://dns.example.net/dq/"), st_body
+            assert st_body["doh_url_secondary"] == "https://dns.example.net/dns-query", st_body
+            assert st_body["doh_ip_lock"] is True, st_body
+            old_tok = st_body["doh_url_primary"].split("/dq/", 1)[1]
+            lua_txt = dns_state_lua.read_text(encoding="utf-8")
+            assert f'["{old_tok}"]' in lua_txt and "ip_lock = true" in lua_txt and "sub-active-1" not in lua_txt, lua_txt
+
+            code, rot_body = http_json("POST", f"{foreign_url}/api/dns/doh/rotate", {"sub_id": "sub-active-1"})
+            assert code == 200 and rot_body["ok"] is True, (code, rot_body)
+            new_tok = rot_body["doh_url_primary"].split("/dq/", 1)[1]
+            assert new_tok != old_tok
+            lua_txt2 = dns_state_lua.read_text(encoding="utf-8")
+            assert f'["{new_tok}"]' in lua_txt2 and f'["{old_tok}"]' not in lua_txt2, lua_txt2
+
+            code, mode_body = http_json("POST", f"{foreign_url}/api/dns/doh/mode", {"sub_id": "sub-active-1", "ip_lock": False})
+            assert code == 200 and mode_body["doh_ip_lock"] is False, (code, mode_body)
+            assert "ip_lock = false" in dns_state_lua.read_text(encoding="utf-8")
+            code, mode_body2 = http_json("POST", f"{foreign_url}/api/dns/doh/mode", {"sub_id": "sub-active-1", "ip_lock": True})
+            assert code == 200 and mode_body2["doh_ip_lock"] is True, (code, mode_body2)
+
+            code, cs_body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/canary/start",
+                {"sub_id": "sub-active-1"},
+                headers={"X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 200 and cs_body["ok"] and cs_body["canary_host"].endswith(".test.dns.example.net"), (code, cs_body)
+            c_nonce = cs_body["nonce"]
+
+            code, cc1 = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/canary/check",
+                {"sub_id": "sub-active-1", "nonce": c_nonce},
+                headers={"X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 200 and cc1["seen"] is False and cc1["is_ip_registered"] is True, (code, cc1)
+
+            # Wrong sub cannot check another sub's canary nonce
+            code, _ = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/canary/check",
+                {"sub_id": "sub-onhold-2", "nonce": c_nonce},
+                headers={"X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 404, code
+
+            canary_log.write_text(f"{int(time.time())} {c_nonce} 5.120.10.3 doh\n", encoding="utf-8")
+            code, cc2 = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/canary/check",
+                {"sub_id": "sub-active-1", "nonce": c_nonce},
+                headers={"X-Real-IP": "5.120.10.3"},
+            )
+            assert code == 200 and cc2["seen"] is True and cc2["proto"] == "doh" and cc2["matches_current_ip"] is True, (code, cc2)
+
+            # 11. Expire sub-active-1 in x-ui.db and verify revocation sweep removes its IP AND DoH token
             past_ms = int((time.time() - 60) * 1000)
             with contextlib.closing(sqlite3.connect(str(xui_db))) as conn, conn:
                 conn.execute("UPDATE client_traffics SET expiry_time = ? WHERE email = ?;", (past_ms, "active1@test"))
             sweep = revoker.run_once()
             assert sweep["revoked"] >= 1, sweep
             assert "5.120.10.3" not in iran_srv.store.ipset.dry_run_ips
+            assert f'["{new_tok}"]' not in dns_state_lua.read_text(encoding="utf-8")
 
             print("ALL E2E TESTS PASSED")
         finally:

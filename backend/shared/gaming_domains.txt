@@ -3,7 +3,9 @@
 # - Standard lines: Redirected via Unbound to SNI Proxy + whitelisted in Nginx
 # - @direct lines: Resolved directly to real CDN IPs (never routed via proxy)
 #   so heavy game downloads & normal web browsing use the user's own Iran IP.
-# - NEVER include domestic/GFW-censored social/video sites (anti-DPI safety).
+# - NEVER include shared CDN roots (cloudflare.com, fastly.net, akamaized.net,
+#   cloudfront.net, amazonaws.com, etc.) or domestic/GFW-censored social/video
+#   sites (anti-DPI / anti-open-relay safety).
 # ==============================================================================
 
 # --- Direct Bypass for Heavy Unsanctioned Download CDNs ---
@@ -15,21 +17,41 @@
 @direct xvcf1.xboxlive.com
 @direct xvcf2.xboxlive.com
 @direct epicgames-download1.akamaized.net
+@direct fastly-download.epicgames.com
+@direct cloudfront-download.epicgames.com
+@direct blzddist1-a.akamaihd.net
+
+# --- Steam / Valve (CS2, Dota 2, Steam Store & Community APIs) ---
+steampowered.com
+steamcommunity.com
+steamstatic.com
+steamserver.net
+valvesoftware.com
+csgo.com
+counter-strike.net
 
 # --- Riot Games (Valorant, League of Legends, TFT) ---
 riotgames.com
+riot.com
 riotcdn.net
 leagueoflegends.com
+leagueoflegends.net
+lolesports.com
 playvalorant.com
+valorant.com
 pvp.net
 rgpub.io
 
 # --- Electronic Arts (EA App, FC/FIFA, Apex Legends, Battlefield) ---
 ea.com
+easports.com
+electronicarts.com
 origin.com
 tnt-ea.com
 eac-cdn.com
 apexlegends.com
+respawn.com
+eamobile.com
 
 # --- Epic Games (Fortnite, Rocket League, Fall Guys, Unreal) ---
 epicgames.com
@@ -40,37 +62,69 @@ psyonix.com
 rocketleague.com
 fallguys.com
 
-# --- Activision / Call of Duty / Blizzard / Battle.net ---
+# --- Activision / Call of Duty / Warzone / COD Mobile / Blizzard / Battle.net ---
 activision.com
 callofduty.com
 demonware.net
 battle.net
 blizzard.com
+blizzard.net
+overwatch.com
+playoverwatch.com
+
+# --- Tencent / Level Infinite (PUBG Mobile, Arena Breakout, Arena Breakout: Infinite, Delta Force) ---
+pubg.com
+pubgmobile.com
+krafton.com
+levelinfinite.com
+proximabeta.com
+igamecj.com
+arenabreakout.com
+arenabreakoutinfinite.com
+playdeltaforce.com
+intlgame.com
+tencentgames.com
+
+# --- NetEase / Garena / Axlebolt / Mobile Shooters popular in Iran ---
+marvelrivals.com
+neteasegames.com
+garena.com
+standoff2.com
+axlebolt.com
+blood-strike.com
 
 # --- PlayStation Network (PSN Login, Store, Matchmaking) ---
 playstation.net
 playstation.com
+playstation.org
 sonyentertainmentnetwork.com
+sie.sony.com
+psn.com
 
-# --- Xbox Live / Minecraft / Mojang ---
+# --- Xbox Live / Microsoft Gaming / Minecraft / Mojang ---
 xboxlive.com
 xbox.com
 xboxservices.com
+xboxab.com
+xboxstudios.com
+gamepass.com
 forzamotorsport.net
 minecraft.net
+minecraftservices.com
 mojang.com
 
-# --- Ubisoft ---
+# --- Ubisoft (Rainbow Six Siege, Assassin's Creed, For Honor) ---
 ubisoft.com
 ubi.com
 uplay.com
 ubisoftconnect.com
+rainbow6.com
 
 # --- Rockstar Games (GTA Online, Red Dead Online) ---
 rockstargames.com
 rsg.sc
 
-# --- Supercell (Clash of Clans, Clash Royale, Brawl Stars) ---
+# --- Supercell (Clash of Clans, Clash Royale, Brawl Stars, Squad Busters) ---
 supercell.com
 supercell.id
 clashofclans.com
@@ -83,17 +137,22 @@ easy.ac
 battleye.com
 wellbia.com
 
-# --- PUBG / Krafton / Tarkov / Roblox / HoYoverse / Other Popular Games ---
-pubg.com
-krafton.com
+# --- Escape from Tarkov / Roblox / HoYoverse / Popular PC & Console Titles ---
 escapefromtarkov.com
+tarkov.com
 roblox.com
 rbxcdn.com
 hoyoverse.com
+mihoyo.com
+hoyolab.com
 genshinimpact.com
+honkaiimpact3.com
+starrails.com
+zenlesszonezero.com
 warframe.com
 wargaming.net
 worldoftanks.eu
+worldofwarships.eu
 guildwars2.com
 arena.net
 vrchat.com
@@ -122,12 +181,42 @@ ankama.com
 albiononline.com
 pathofexile.com
 digitalextremes.com
+rust.facepunch.com
+facepunch.com
+dayz.com
+bohemia.net
+bandainamcoent.eu
+fromsoftware.jp
+square-enix.com
+capcom.com
+sega.com
+warthunder.com
+gaijin.net
+konami.com
+efootball.konami.net
+take2games.com
+2k.com
+nba2k.com
 
 # --- Geo-Sanctioned (403) Developer & Gaming Companion Services ---
 docker.io
 docker.com
-pkg.dev
-appspot.com
-firebaseio.com
 gitlab.com
 jetbrains.com
+unity.com
+unity3d.com
+nvidia.com
+geforce.com
+amd.com
+intel.com
+npmjs.org
+pypi.org
+ghcr.io
+quay.io
+gcr.io
+hashicorp.com
+atlassian.com
+figma.com
+notion.so
+adobe.com
+oracle.com

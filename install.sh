@@ -286,13 +286,24 @@ for proto in tcp udp; do
   while iptables -C INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null; do
     iptables -D INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null || true
   done
+  if command -v ip6tables >/dev/null 2>&1; then
+    while ip6tables -C INPUT -p "${proto}" --dport 53 -j DROP 2>/dev/null; do
+      ip6tables -D INPUT -p "${proto}" --dport 53 -j DROP 2>/dev/null || true
+    done
+  fi
 done
 iptables -F GAMING_DNS_53 2>/dev/null || true
 iptables -X GAMING_DNS_53 2>/dev/null || true
+ipset destroy dns_users 2>/dev/null || true
 
 while iptables -C INPUT -p tcp --dport 9853 -j GAMING_DNS_API 2>/dev/null; do
   iptables -D INPUT -p tcp --dport 9853 -j GAMING_DNS_API 2>/dev/null || true
 done
+if command -v ip6tables >/dev/null 2>&1; then
+  while ip6tables -C INPUT -p tcp --dport 9853 -j DROP 2>/dev/null; do
+    ip6tables -D INPUT -p tcp --dport 9853 -j DROP 2>/dev/null || true
+  done
+fi
 iptables -F GAMING_DNS_API 2>/dev/null || true
 iptables -X GAMING_DNS_API 2>/dev/null || true
 
@@ -322,7 +333,14 @@ elif [[ -f /etc/dnsdist/dnsdist.conf ]] && (dnsdist --check-config -C /etc/dnsdi
 else
   systemctl disable dnsdist 2>/dev/null || true
 fi
-rm -rf /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent
+rm -f /etc/nginx/sites-enabled/gaming-dns-doh.conf /etc/nginx/sites-available/gaming-dns-doh.conf
+rm -f /etc/dnsdist/gaming-dns-state.lua
+rm -f /etc/systemd/system/dnsdist.service.d/gaming-dns.conf
+rm -f /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
+if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+  systemctl reload nginx 2>/dev/null || true
+fi
+rm -rf /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent /var/lib/gaming-dns-canary
 EOF
   chmod 0700 /opt/gaming-dns-agent/self-uninstall.sh
 }
@@ -332,8 +350,11 @@ setup_iran() {
   local token="${2:-}"
   local interactive=1
 
-  local iran_ip="" foreign_ip="" sni_ip="" api_secret=""
+  local iran_ip="" foreign_ip="" sni_ip="" api_secret="" doh_domain=""
   local listen_port="9853"
+  local doh_enabled=0
+  local doh_listen_port="8053"
+  local doh_cert="" doh_key=""
 
   if [[ -n "${token}" ]]; then
     interactive=0
@@ -353,6 +374,16 @@ setup_iran() {
     iran_ip="$(prompt_ipv4 "Iran DNS server IP" "${iran_ip:-${detected_ip}}")"
     foreign_ip="$(prompt_ipv4 "Foreign 3X-UI server IP" "${foreign_ip}")"
     sni_ip="$(prompt_ipv4 "Destination SNI proxy IP" "${sni_ip}")"
+    read -r -p "Optional DoH domain pointing to ${iran_ip} (leave blank to skip DoH): " doh_domain </dev/tty
+    doh_domain="$(echo "${doh_domain}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')"
+    if [[ -n "${doh_domain}" ]]; then
+      if python3 -c "import re,sys; sys.exit(0 if re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', sys.argv[1]) else 1)" "${doh_domain}"; then
+        doh_enabled=1
+      else
+        echo "  [!] Invalid domain format; skipping DoH setup." >&2
+        doh_domain=""
+      fi
+    fi
   else
     iran_ip="${iran_ip:-${detected_ip}}"
     if ! validate_ipv4 "${iran_ip}" || ! validate_ipv4 "${foreign_ip}"; then
@@ -373,6 +404,10 @@ setup_iran() {
 
   echo "[2/7] Installing required packages (unbound, dnsdist, ipset, openssl, python3)..."
   install_pkg python3 ipset iptables netfilter-persistent ipset-persistent unbound dnsdist openssl ca-certificates
+  if [[ "${doh_enabled}" -eq 1 ]]; then
+    echo "  -> Installing Nginx + Certbot for DoH (${doh_domain})..."
+    install_pkg nginx certbot
+  fi
 
   echo "  -> Probing DNS upstreams (DoT :853 -> alt UDP ports -> standard UDP :53)..."
   local probe_json probe_parsed dot_ok=0 upstream_mode="udp-53-fallback" forward_addrs="1.1.1.1,8.8.8.8" upstream_intercepted=0
@@ -424,11 +459,49 @@ PYEOF
     mkdir -p "${BACKUP_DIR}"
     cp -a /etc/dnsdist/dnsdist.conf "${BACKUP_DIR}/dnsdist.conf.orig"
   fi
+  local dnsdist_grp=""
+  if getent group _dnsdist >/dev/null 2>&1; then
+    dnsdist_grp="_dnsdist"
+  elif getent group dnsdist >/dev/null 2>&1; then
+    dnsdist_grp="dnsdist"
+  fi
+  if [[ "${doh_enabled}" -eq 1 ]]; then
+    mkdir -p /var/lib/gaming-dns-canary /etc/systemd/system/dnsdist.service.d
+    touch /var/lib/gaming-dns-canary/canary.log
+    if [[ -n "${dnsdist_grp}" ]]; then
+      chown "root:${dnsdist_grp}" /var/lib/gaming-dns-canary
+      chmod 0770 /var/lib/gaming-dns-canary
+      chown "root:${dnsdist_grp}" /var/lib/gaming-dns-canary/canary.log
+      chmod 0660 /var/lib/gaming-dns-canary/canary.log
+    else
+      chmod 0750 /var/lib/gaming-dns-canary
+      chmod 0640 /var/lib/gaming-dns-canary/canary.log
+    fi
+    cat > /etc/systemd/system/dnsdist.service.d/gaming-dns.conf <<'EOF'
+[Service]
+ReadWritePaths=/var/lib/gaming-dns-canary
+EOF
+    systemctl daemon-reload
+    if [[ ! -f /etc/dnsdist/gaming-dns-state.lua ]]; then
+      printf -- "-- ver=0\nreturn { service_enabled = true, allowed_ips = {}, tokens = {} }\n" > /etc/dnsdist/gaming-dns-state.lua
+      if [[ -n "${dnsdist_grp}" ]]; then
+        chown "root:${dnsdist_grp}" /etc/dnsdist/gaming-dns-state.lua
+        chmod 0640 /etc/dnsdist/gaming-dns-state.lua
+      else
+        chmod 0640 /etc/dnsdist/gaming-dns-state.lua
+      fi
+    fi
+  fi
   python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
     --mode dnsdist \
+    --doh-enabled "${doh_enabled}" \
+    --doh-domain "${doh_domain}" \
+    --doh-listen-port "${doh_listen_port}" \
+    --state-lua-file /etc/dnsdist/gaming-dns-state.lua \
+    --canary-log-file /var/lib/gaming-dns-canary/canary.log \
     --output /etc/dnsdist/dnsdist.conf
-  if getent group _dnsdist >/dev/null 2>&1; then
-    chown root:_dnsdist /etc/dnsdist/dnsdist.conf
+  if [[ -n "${dnsdist_grp}" ]]; then
+    chown "root:${dnsdist_grp}" /etc/dnsdist/dnsdist.conf
     chmod 0640 /etc/dnsdist/dnsdist.conf
   else
     chmod 0644 /etc/dnsdist/dnsdist.conf
@@ -452,36 +525,133 @@ PYEOF
   systemctl restart dnsdist
   verify_service_active "dnsdist"
 
-  echo "[4/7] Configuring ipset 'dns_users' & isolated iptables chains..."
-  ipset create dns_users hash:ip -exist
+  if [[ "${doh_enabled}" -eq 1 ]]; then
+    echo "  -> Issuing Let's Encrypt certificate & configuring Nginx TLS :443 for DoH (${doh_domain})..."
+    mkdir -p /var/www/certbot /etc/nginx/sites-available /etc/nginx/sites-enabled
+    cat > /etc/nginx/sites-available/gaming-dns-doh.conf <<EOF
+server {
+    listen 80;
+    server_name ${doh_domain};
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 444;
+    }
+}
+EOF
+    ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
+    rm -f /etc/nginx/sites-enabled/default
+    if nginx -t >/dev/null 2>&1; then
+      systemctl enable --now nginx
+      systemctl reload nginx || systemctl restart nginx
+    fi
+    if [[ ! -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      if ! certbot certonly --webroot -w /var/www/certbot -d "${doh_domain}" --agree-tos --register-unsafely-without-email --non-interactive; then
+        log_event "WARN" "E_DOH_CERT" "Certbot failed for ${doh_domain}; continuing without Nginx DoH TLS."
+        echo "  [!] Warning: Certbot failed for ${doh_domain}. Verify A record points to ${iran_ip} and port 80 is reachable." >&2
+        doh_enabled=0
+        doh_domain=""
+        rm -f /etc/nginx/sites-enabled/gaming-dns-doh.conf
+        python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+          --mode dnsdist \
+          --doh-enabled 0 \
+          --output /etc/dnsdist/dnsdist.conf
+        if [[ -n "${dnsdist_grp}" ]]; then
+          chown "root:${dnsdist_grp}" /etc/dnsdist/dnsdist.conf
+          chmod 0640 /etc/dnsdist/dnsdist.conf
+        fi
+        systemctl restart dnsdist || true
+      fi
+    fi
+    if [[ "${doh_enabled}" -eq 1 && -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      doh_cert="/etc/letsencrypt/live/${doh_domain}/fullchain.pem"
+      doh_key="/etc/letsencrypt/live/${doh_domain}/privkey.pem"
+      python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+        --mode nginx-doh-conf \
+        --doh-domain "${doh_domain}" \
+        --doh-cert "${doh_cert}" \
+        --doh-key "${doh_key}" \
+        --doh-listen-port "${doh_listen_port}" \
+        --output /etc/nginx/sites-available/gaming-dns-doh.conf
+      ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
+      if ! chk_out="$(nginx -t 2>&1)"; then
+        die_code "E_NGINX_TEST" "Nginx DoH config test failed: ${chk_out}" "Inspect /etc/nginx/sites-available/gaming-dns-doh.conf."
+      fi
+      systemctl reload nginx || systemctl restart nginx
+      verify_service_active "nginx"
+      mkdir -p /etc/letsencrypt/renewal-hooks/deploy
+      cat > /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh <<'EOF'
+#!/usr/bin/env bash
+systemctl reload nginx 2>/dev/null || true
+EOF
+      chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
+      if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+        ufw allow 80/tcp >/dev/null 2>&1 || true
+        ufw allow 443/tcp >/dev/null 2>&1 || true
+      fi
+      echo "  -> DoH active: https://${doh_domain}/dq/<token> and https://${doh_domain}/dns-query"
+    fi
+  fi
 
-  # Only add port 53 rule if no existing dns_users rule is present on INPUT
-  if ! iptables -S INPUT 2>/dev/null | grep -q 'dns_users'; then
-    iptables -N GAMING_DNS_53 2>/dev/null || true
-    iptables -F GAMING_DNS_53
-    iptables -A GAMING_DNS_53 -i lo -j ACCEPT
-    iptables -A GAMING_DNS_53 -m set --match-set dns_users src -j ACCEPT
-    iptables -A GAMING_DNS_53 -j DROP
-    for proto in udp tcp; do
-      while iptables -C INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null; do
-        iptables -D INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53
-      done
-      iptables -I INPUT 1 -p "${proto}" --dport 53 -j GAMING_DNS_53
+  echo "[4/7] Configuring ipset 'dns_users' (TTL 24h) & atomic DROP firewall chains..."
+  if ipset list -t dns_users >/dev/null 2>&1; then
+    if ! ipset list -t dns_users 2>/dev/null | grep -qi 'timeout'; then
+      ipset create dns_users_new hash:ip timeout 86400 -exist
+      ipset flush dns_users_new
+      while read -r existing_ip; do
+        [[ -n "${existing_ip}" ]] && ipset add dns_users_new "${existing_ip}" timeout 86400 -exist || true
+      done < <(ipset list dns_users 2>/dev/null | awk '/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/{print $1}')
+      ipset swap dns_users_new dns_users
+      ipset destroy dns_users_new 2>/dev/null || true
+    fi
+  else
+    ipset create dns_users hash:ip timeout 86400 -exist || ipset create dns_users hash:ip -exist
+  fi
+
+  # Atomic chain replacement so port 53 never briefly opens during re-runs.
+  local tmp53="GAMING_DNS_53_NEW"
+  iptables -N "${tmp53}" 2>/dev/null || iptables -F "${tmp53}"
+  iptables -A "${tmp53}" -i lo -j ACCEPT
+  iptables -A "${tmp53}" -m set --match-set dns_users src -j ACCEPT
+  iptables -A "${tmp53}" -j DROP
+  for proto in udp tcp; do
+    iptables -I INPUT 1 -p "${proto}" --dport 53 -j "${tmp53}"
+    while iptables -C INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53 2>/dev/null; do
+      iptables -D INPUT -p "${proto}" --dport 53 -j GAMING_DNS_53
     done
-  fi
+    if command -v ip6tables >/dev/null 2>&1; then
+      while ip6tables -C INPUT -p "${proto}" --dport 53 -j DROP 2>/dev/null; do
+        ip6tables -D INPUT -p "${proto}" --dport 53 -j DROP
+      done
+      ip6tables -I INPUT 1 -p "${proto}" --dport 53 -j DROP
+    fi
+  done
+  iptables -F GAMING_DNS_53 2>/dev/null || true
+  iptables -X GAMING_DNS_53 2>/dev/null || true
+  iptables -E "${tmp53}" GAMING_DNS_53
 
-  iptables -N GAMING_DNS_API 2>/dev/null || true
-  iptables -F GAMING_DNS_API
-  iptables -A GAMING_DNS_API -s 127.0.0.1 -j ACCEPT
-  iptables -A GAMING_DNS_API -s "${foreign_ip}" -j ACCEPT
+  local tmpapi="GAMING_DNS_API_NEW"
+  iptables -N "${tmpapi}" 2>/dev/null || iptables -F "${tmpapi}"
+  iptables -A "${tmpapi}" -s 127.0.0.1 -j ACCEPT
+  iptables -A "${tmpapi}" -s "${foreign_ip}" -j ACCEPT
   if [[ "${sni_ip}" != "${foreign_ip}" ]]; then
-    iptables -A GAMING_DNS_API -s "${sni_ip}" -j ACCEPT
+    iptables -A "${tmpapi}" -s "${sni_ip}" -j ACCEPT
   fi
-  iptables -A GAMING_DNS_API -j DROP
+  iptables -A "${tmpapi}" -j DROP
+  iptables -I INPUT 1 -p tcp --dport "${listen_port}" -j "${tmpapi}"
   while iptables -C INPUT -p tcp --dport "${listen_port}" -j GAMING_DNS_API 2>/dev/null; do
     iptables -D INPUT -p tcp --dport "${listen_port}" -j GAMING_DNS_API
   done
-  iptables -I INPUT 1 -p tcp --dport "${listen_port}" -j GAMING_DNS_API
+  if command -v ip6tables >/dev/null 2>&1; then
+    while ip6tables -C INPUT -p tcp --dport "${listen_port}" -j DROP 2>/dev/null; do
+      ip6tables -D INPUT -p tcp --dport "${listen_port}" -j DROP
+    done
+    ip6tables -I INPUT 1 -p tcp --dport "${listen_port}" -j DROP
+  fi
+  iptables -F GAMING_DNS_API 2>/dev/null || true
+  iptables -X GAMING_DNS_API 2>/dev/null || true
+  iptables -E "${tmpapi}" GAMING_DNS_API
 
   netfilter-persistent save || true
   mkdir -p /etc/iptables
@@ -522,6 +692,7 @@ LISTEN_PORT=${listen_port}
 API_SECRET=${api_secret}
 ALLOWED_FOREIGN_IPS=${allowed_callers}
 IPSET_NAME=dns_users
+IPSET_TTL_SECONDS=86400
 DB_PATH=/var/lib/gaming-dns-agent/state.db
 MAX_IPS_PER_SUB=2
 DNS_QUOTA_GB=10
@@ -529,6 +700,9 @@ SNI_PROXY_IP=${sni_ip}
 SSL_CERT_FILE=/etc/gaming-dns-agent/agent.crt
 SSL_KEY_FILE=/etc/gaming-dns-agent/agent.key
 PERSIST_IPSET_FILE=/etc/iptables/ipsets
+DOH_DOMAIN=${doh_domain}
+DNSDIST_STATE_FILE=/etc/dnsdist/gaming-dns-state.lua
+CANARY_LOG_FILE=/var/lib/gaming-dns-canary/canary.log
 BLOCKED_IPS=
 DRY_RUN_IPSET=0
 EOF
@@ -689,6 +863,14 @@ setup_foreign() {
     sni_ip="$(prompt_ipv4 "Destination SNI proxy IP" "${sni_ip}")"
     iran_url="https://${iran_ip}:9853"
     api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+    while [[ -z "${tls_fp}" ]]; do
+      read -r -p "Iran TLS fingerprint (64-char SHA-256 hex from Iran step [1]): " tls_fp </dev/tty
+      tls_fp="$(echo "${tls_fp}" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+      if [[ ! "${tls_fp}" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "  [!] Enter a valid 64-character SHA-256 hex fingerprint (required for TLS pinning)." >&2
+        tls_fp=""
+      fi
+    done
   else
     foreign_ip="${foreign_ip:-${detected_ip}}"
   fi
@@ -803,6 +985,27 @@ PYEOF
   install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
   install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
 
+  local trust_proxy_headers="false"
+  local cors_allow_origin=""
+  if [[ "${listen_host}" == "127.0.0.1" ]]; then
+    trust_proxy_headers="true"
+  else
+    cors_allow_origin="$(python3 - "${xui_db}" <<'PYEOF'
+import sqlite3, sys
+from pathlib import Path
+conn = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+conn.execute("PRAGMA query_only = ON;")
+try:
+    row = conn.execute("SELECT value FROM settings WHERE key='subDomain';").fetchone()
+    dom = (row[0] or "").strip().lower() if row else ""
+    if dom and " " not in dom and "/" not in dom:
+        print(f"https://{dom}")
+finally:
+    conn.close()
+PYEOF
+)" || true
+  fi
+
   cat > /etc/gaming-dns-foreign/config.env <<EOF
 LISTEN_HOST=${listen_host}
 LISTEN_PORT=${listen_port}
@@ -815,10 +1018,12 @@ API_SECRET=${api_secret}
 DNS_PRIMARY_IP=${iran_ip}
 DNS_SECONDARY_IP=
 MAX_IPS_PER_SUB=2
-TRUST_PROXY_HEADERS=true
+TRUST_PROXY_HEADERS=${trust_proxy_headers}
+TRUSTED_PROXY_IPS=127.0.0.1,::1
+TRUST_CLOUDFLARE_HEADERS=false
 KNOWN_VPN_IPS=${sni_ip}
 SERVER_PUBLIC_IP=${foreign_ip}
-CORS_ALLOW_ORIGIN=*
+CORS_ALLOW_ORIGIN=${cors_allow_origin}
 SYNC_INTERVAL_SECONDS=300
 RATE_LIMIT_PER_MIN=30
 EOF
@@ -910,14 +1115,21 @@ setup_sni() {
   else
     iran_ip="$(prompt_ipv4 "Iran DNS server IP")"
     read -r -p "API_SECRET: " api_secret </dev/tty
-    read -r -p "Iran TLS fingerprint (optional): " tls_fp </dev/tty
+    while [[ -z "${tls_fp}" ]]; do
+      read -r -p "Iran TLS fingerprint (SHA-256 hex from step [1]): " tls_fp </dev/tty
+      tls_fp="$(echo "${tls_fp}" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+      if [[ ! "${tls_fp}" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "  [!] Enter a valid 64-character SHA-256 hex fingerprint (required for TLS pinning)." >&2
+        tls_fp=""
+      fi
+    done
     iran_url="https://${iran_ip}:9853"
   fi
 
   log_event "INFO" "SNI_START" "Starting Destination SNI proxy setup (iran=${iran_ip})"
-  echo "[1/4] Checking port 443 & installing Nginx + libnginx-mod-stream + python3..."
+  echo "[1/4] Checking port 443 & installing Nginx + libnginx-mod-stream + ipset + iptables + python3..."
   preflight_ports "${repo_dir}" "sni"
-  install_pkg python3 nginx libnginx-mod-stream
+  install_pkg python3 nginx libnginx-mod-stream ipset iptables netfilter-persistent ipset-persistent
 
   echo "[2/4] Checking existing Nginx configuration & setting up SNI proxy..."
   if ! python3 - <<'PYEOF'
@@ -1017,7 +1229,31 @@ PYEOF
 }
 EOF
 
-  echo "[3/4] Installing 10 GB SNI Usage Meter Agent..."
+  echo "[3/4] Configuring 'sni_users' DROP firewall on TCP 443 & installing SNI Usage/Sync Agent..."
+  ipset create sni_users hash:ip timeout 86400 -exist || ipset create sni_users hash:ip -exist
+  local tmpsni="GAMING_DNS_SNI_NEW"
+  iptables -N "${tmpsni}" 2>/dev/null || iptables -F "${tmpsni}"
+  iptables -A "${tmpsni}" -i lo -j ACCEPT
+  iptables -A "${tmpsni}" -s "${iran_ip}" -j ACCEPT
+  iptables -A "${tmpsni}" -m set --match-set sni_users src -j ACCEPT
+  iptables -A "${tmpsni}" -j DROP
+  iptables -I INPUT 1 -p tcp --dport 443 -j "${tmpsni}"
+  while iptables -C INPUT -p tcp --dport 443 -j GAMING_DNS_SNI 2>/dev/null; do
+    iptables -D INPUT -p tcp --dport 443 -j GAMING_DNS_SNI
+  done
+  if command -v ip6tables >/dev/null 2>&1; then
+    while ip6tables -C INPUT -p tcp --dport 443 -j DROP 2>/dev/null; do
+      ip6tables -D INPUT -p tcp --dport 443 -j DROP
+    done
+    ip6tables -I INPUT 1 -p tcp --dport 443 -j DROP
+  fi
+  iptables -F GAMING_DNS_SNI 2>/dev/null || true
+  iptables -X GAMING_DNS_SNI 2>/dev/null || true
+  iptables -E "${tmpsni}" GAMING_DNS_SNI
+  netfilter-persistent save || true
+  mkdir -p /etc/iptables
+  ipset save > /etc/iptables/ipsets || true
+
   install -d -m 0755 /opt/gaming-dns-sni /etc/gaming-dns-sni /var/lib/gaming-dns-sni
   install -m 0755 "${repo_dir}/backend/sni-agent/sni_usage_agent.py" /opt/gaming-dns-sni/sni_usage_agent.py
   install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-sni/diagnostics.py
@@ -1029,6 +1265,12 @@ IRAN_TLS_FINGERPRINT=${tls_fp}
 NGINX_USAGE_LOG=/var/log/nginx/sni-usage.log
 STATE_OFFSET_FILE=/var/lib/gaming-dns-sni/offset.json
 FLUSH_INTERVAL_SECONDS=20
+ENFORCE_SNI_IPSET=1
+SNI_IPSET_NAME=sni_users
+SNI_IPSET_TIMEOUT_SECONDS=86400
+SYNC_INTERVAL_SECONDS=5
+PERSIST_IPSET_FILE=/etc/iptables/ipsets
+DRY_RUN_IPSET=0
 EOF
   chmod 0600 /etc/gaming-dns-sni/config.env
 
@@ -1203,6 +1445,20 @@ uninstall_service() {
     systemctl disable gaming-dns-sni.service 2>/dev/null || true
     rm -f /etc/systemd/system/gaming-dns-sni.service
     systemctl daemon-reload 2>/dev/null || true
+    while iptables -C INPUT -p tcp --dport 443 -j GAMING_DNS_SNI 2>/dev/null; do
+      iptables -D INPUT -p tcp --dport 443 -j GAMING_DNS_SNI 2>/dev/null || true
+    done
+    if command -v ip6tables >/dev/null 2>&1; then
+      while ip6tables -C INPUT -p tcp --dport 443 -j DROP 2>/dev/null; do
+        ip6tables -D INPUT -p tcp --dport 443 -j DROP 2>/dev/null || true
+      done
+    fi
+    iptables -F GAMING_DNS_SNI 2>/dev/null || true
+    iptables -X GAMING_DNS_SNI 2>/dev/null || true
+    ipset destroy sni_users 2>/dev/null || true
+    if command -v netfilter-persistent >/dev/null 2>&1; then
+      netfilter-persistent save 2>/dev/null || true
+    fi
     if [[ -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
       cp -a "${BACKUP_DIR}/nginx.conf.orig" /etc/nginx/nginx.conf
       if nginx -t >/dev/null 2>&1; then

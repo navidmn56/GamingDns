@@ -6184,6 +6184,237 @@
       background: rgba(14, 165, 233, 0.1);
     }
 
+    /* DoH encrypted DNS links box */
+    .dns-doh-badge {
+      font-size: 0.65rem;
+      font-weight: 700;
+      padding: 0.16rem 0.48rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+    }
+
+    [data-theme="dark"] .dns-doh-badge {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.16);
+    }
+
+    .dns-doh-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      margin-top: 0.45rem;
+    }
+
+    .dns-doh-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .dns-doh-copy-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.52rem 0.7rem;
+      border-radius: 12px;
+      border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+      background: rgba(15, 23, 42, 0.04);
+      color: var(--text-primary);
+      cursor: pointer;
+      font-size: 0.72rem;
+      text-align: left;
+      direction: ltr;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    [data-theme="dark"] .dns-doh-copy-btn {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .dns-doh-copy-btn:hover {
+      border-color: rgba(14, 165, 233, 0.55);
+    }
+
+    .dns-doh-url {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.71rem;
+      direction: ltr;
+    }
+
+    .dns-doh-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-top: 0.55rem;
+    }
+
+    .dns-doh-mini-btn {
+      flex: 1 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.35rem;
+      padding: 0.42rem 0.65rem;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.3));
+      background: rgba(14, 165, 233, 0.08);
+      color: var(--text-primary);
+      font-size: 0.7rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s ease, transform 0.15s ease;
+    }
+
+    .dns-doh-mini-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .dns-doh-mini-btn.is-lock-on {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #047857;
+    }
+
+    [data-theme="dark"] .dns-doh-mini-btn.is-lock-on {
+      color: #6ee7b7;
+    }
+
+    .dns-doh-note {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+      margin-top: 0.5rem;
+    }
+
+    /* Automatic live DNS checker bottom bar */
+    .dns-live-bottom-bar {
+      position: fixed;
+      left: 50%;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      width: min(calc(100% - 20px), 680px);
+      z-index: 950;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      padding: 0.6rem 0.85rem;
+      border-radius: 16px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+      font-size: 0.74rem;
+      color: var(--text-primary);
+    }
+
+    [data-theme="dark"] .dns-live-bottom-bar {
+      background: rgba(15, 23, 42, 0.9);
+      border-color: rgba(148, 163, 184, 0.22);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .dns-live-bottom-bar.is-visible {
+      display: flex;
+    }
+
+    body.modal-open .dns-live-bottom-bar {
+      display: none;
+    }
+
+    .dns-live-bottom-bar.is-ok {
+      border-color: rgba(16, 185, 129, 0.48);
+    }
+
+    .dns-live-bottom-bar.is-warn {
+      border-color: rgba(245, 158, 11, 0.52);
+    }
+
+    .dns-live-bottom-bar.is-fail {
+      border-color: rgba(239, 68, 68, 0.5);
+    }
+
+    .dns-live-bar-main {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .dns-live-bar-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: #94a3b8;
+    }
+
+    .dns-live-bottom-bar.is-ok .dns-live-bar-dot {
+      background: #10b981;
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
+    }
+
+    .dns-live-bottom-bar.is-warn .dns-live-bar-dot {
+      background: #f59e0b;
+      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+    }
+
+    .dns-live-bottom-bar.is-fail .dns-live-bar-dot {
+      background: #ef4444;
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.2);
+    }
+
+    .dns-live-bar-text {
+      line-height: 1.4;
+      font-weight: 600;
+      min-width: 0;
+    }
+
+    .dns-live-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex: 0 0 auto;
+    }
+
+    .dns-live-bar-btn {
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      background: rgba(14, 165, 233, 0.12);
+      color: var(--text-primary);
+      border-radius: 10px;
+      padding: 0.36rem 0.6rem;
+      font-size: 0.7rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .dns-live-bar-btn.is-icon {
+      padding: 0.36rem 0.48rem;
+      background: transparent;
+    }
+
+    @media (max-width: 520px) {
+      .dns-live-bottom-bar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.45rem;
+      }
+      .dns-live-bar-actions {
+        justify-content: flex-end;
+      }
+    }
+
     @media (max-width: 480px) {
       .gaming-dns-card {
         padding: 1rem 1.05rem;
@@ -6666,6 +6897,43 @@
           </div>
         </div>
 
+        <!-- Encrypted DNS-over-HTTPS (DoH) System-Wide Links -->
+        <div class="dns-box" id="dnsDohBox" style="display:none;">
+          <div class="dns-box-head">
+            <span id="lblDnsDohTitle">لینک‌های DoH رمزنگاری‌شده (کل سیستم و گوشی)</span>
+            <span class="dns-doh-badge" id="lblDnsDohBadge">HTTPS :443</span>
+          </div>
+          <div class="dns-doh-row">
+            <span class="dns-doh-label" id="lblDnsDohPrimary">۱. لینک اصلی DoH (توکن اختصاصی + قفل IP):</span>
+            <button type="button" class="dns-doh-copy-btn" id="dnsDohPrimaryCopyBtn" onclick="copyGamingDnsDoh(1, this)">
+              <span class="dns-doh-url dns-selectable" id="dnsDohPrimaryUrl">--</span>
+              <i class="far fa-copy" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div class="dns-doh-row">
+            <span class="dns-doh-label" id="lblDnsDohSecondary">۲. لینک دوم DoH (پشتیبان — بر پایه IP ثبت‌شده):</span>
+            <button type="button" class="dns-doh-copy-btn" id="dnsDohSecondaryCopyBtn" onclick="copyGamingDnsDoh(2, this)">
+              <span class="dns-doh-url dns-selectable" id="dnsDohSecondaryUrl">--</span>
+              <i class="far fa-copy" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div class="dns-doh-actions">
+            <button type="button" class="dns-doh-mini-btn is-lock-on" id="dnsDohLockToggleBtn" onclick="toggleGamingDnsDohIpLock()">
+              <i class="fas fa-lock" aria-hidden="true"></i>
+              <span id="lblDnsDohLockToggle">قفل IP: فعال</span>
+            </button>
+            <button type="button" class="dns-doh-mini-btn" id="dnsDohRotateBtn" onclick="rotateGamingDnsDoh()">
+              <i class="fas fa-sync-alt" aria-hidden="true"></i>
+              <span id="lblDnsDohRotate">لینک جدید</span>
+            </button>
+            <button type="button" class="dns-doh-mini-btn" id="dnsDohProfileBtn" onclick="downloadGamingDnsMobileConfig()">
+              <i class="fab fa-apple" aria-hidden="true"></i>
+              <span id="lblDnsDohProfile">پروفایل iOS</span>
+            </button>
+          </div>
+          <div class="dns-doh-note" id="lblDnsDohNote">تمامی دامنه‌های سیستم و گوشی رمزنگاری‌شده از DoH عبور می‌کنند (سایت‌های عادی مستقیم می‌مانند و فقط بازی‌های تحریمی پروکسی می‌شوند). برای اندروید از Intra / RethinkDNS / AdGuard استفاده کنید.</div>
+        </div>
+
         <!-- Auto Detected IP & Quick Register -->
         <div class="dns-box">
           <div class="dns-box-head">
@@ -6737,6 +7005,20 @@
           <i class="fas fa-times"></i> <span id="lblDnsModalClose">بستن</span>
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Automatic Live DNS Checker Bottom Bar -->
+  <div class="dns-live-bottom-bar" id="dnsLiveBottomBar" role="status" aria-live="polite">
+    <div class="dns-live-bar-main">
+      <span class="dns-live-bar-dot" aria-hidden="true"></span>
+      <span class="dns-live-bar-text" id="dnsLiveBarText">در حال بررسی خودکار اتصال DNS دستگاه شما...</span>
+    </div>
+    <div class="dns-live-bar-actions">
+      <button type="button" class="dns-live-bar-btn is-icon" id="dnsLiveBarRetryBtn" onclick="runLiveDnsBarCheck(true)" aria-label="Recheck DNS" title="Recheck DNS">
+        <i class="fas fa-sync-alt" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="dns-live-bar-btn" id="dnsLiveBarOpenBtn" onclick="openGamingDnsModal()">مدیریت DNS</button>
     </div>
   </div>
 
@@ -7007,7 +7289,22 @@
           dns_invalid_ip: 'Could not detect a valid public IPv4. Turn off VPN and tap refresh.',
           dns_sub_inactive: 'Your subscription is inactive or expired.',
           dns_quota_exceeded_msg: 'Your 10 GB Gaming DNS traffic quota is full for this cycle.',
-          dns_network_error: 'Could not reach Gaming DNS backend.'
+          dns_network_error: 'Could not reach Gaming DNS backend.',
+          dns_doh_title: 'Encrypted DoH Links (System-Wide)',
+          dns_doh_primary: '1. Primary DoH Link (Token + IP Lock):',
+          dns_doh_secondary: '2. Secondary DoH Link (Registered IP):',
+          dns_doh_lock_on: 'IP Lock: ON',
+          dns_doh_lock_off: 'IP Lock: OFF',
+          dns_doh_rotate: 'New Link',
+          dns_doh_profile: 'iOS Profile',
+          dns_doh_note: 'All system & phone DNS queries route encrypted via HTTPS :443 (normal sites stay direct; sanctioned games use SNI proxy). On Android use Intra, RethinkDNS, or AdGuard.',
+          dns_bar_checking: 'Auto-checking your device DNS connection...',
+          dns_bar_full_ok: 'Active! Your IP is registered and this device is using our DNS ({proto}).',
+          dns_bar_ip_only_ok: 'Your IP is registered on our DNS (enable DoH on Iran server for live device probe).',
+          dns_bar_wrong_dns: 'Your IP is registered, but this device is NOT using our DNS yet! Set the IP or DoH link.',
+          dns_bar_not_registered: 'Your IP is NOT registered on our DNS yet — tap Manage DNS to activate.',
+          dns_bar_vpn: 'VPN appears ON — turn off VPN and tap Recheck.',
+          dns_bar_btn_open: 'Manage DNS'
         },
         fa: {
           title: '{{ if .subTitle }}{{ .subTitle }}{{ else }}اشتراک{{ end }}',
@@ -7125,7 +7422,22 @@
           dns_invalid_ip: 'آی‌پی اینترنت شما تشخیص داده نشد؛ VPN را خاموش کنید و دکمه بروزرسانی را بزنید.',
           dns_sub_inactive: 'اشتراک شما غیرفعال یا منقضی شده است.',
           dns_quota_exceeded_msg: 'سهمیه ۱۰ گیگابایتی DNS گیمینگ این دوره به پایان رسیده است.',
-          dns_network_error: 'خطا در ارتباط با سرور مدیریت DNS.'
+          dns_network_error: 'خطا در ارتباط با سرور مدیریت DNS.',
+          dns_doh_title: 'لینک‌های DoH رمزنگاری‌شده (کل سیستم و گوشی)',
+          dns_doh_primary: '۱. لینک اصلی DoH (توکن اختصاصی + قفل IP):',
+          dns_doh_secondary: '۲. لینک دوم DoH (پشتیبان — بر پایه IP ثبت‌شده):',
+          dns_doh_lock_on: 'قفل IP: فعال',
+          dns_doh_lock_off: 'قفل IP: غیرفعال',
+          dns_doh_rotate: 'لینک جدید',
+          dns_doh_profile: 'پروفایل iOS',
+          dns_doh_note: 'تمامی دامنه‌های سیستم و گوشی رمزنگاری‌شده از DoH عبور می‌کنند (سایت‌های عادی مستقیم می‌مانند و فقط بازی‌های تحریمی پروکسی می‌شوند). برای اندروید از Intra / RethinkDNS / AdGuard استفاده کنید.',
+          dns_bar_checking: 'در حال بررسی خودکار اتصال DNS دستگاه شما...',
+          dns_bar_full_ok: 'فعال! هم IP شما ثبت است و هم DNS این دستگاه الان از سرور ما عبور می‌کند ({proto}).',
+          dns_bar_ip_only_ok: 'IP شما روی DNS ما ثبت است (برای تشخیص خودکار تنظیمات دستگاه، DoH را فعال کنید).',
+          dns_bar_wrong_dns: 'IP شما ثبت است، اما DNS این دستگاه هنوز روی سرور ما نیست! آدرس یا لینک DoH را در تنظیمات وارد کنید.',
+          dns_bar_not_registered: 'IP شما روی DNS ما نیست — برای ثبت و فعال‌سازی روی دکمه مدیریت بزنید.',
+          dns_bar_vpn: 'فیلترشکن روشن به نظر می‌رسد — VPN را خاموش کرده و دوباره بررسی کنید.',
+          dns_bar_btn_open: 'مدیریت DNS'
         }
       };
 
@@ -10817,7 +11129,15 @@
         quotaExceeded: false,
         lastTestResult: null,
         lastErrorMsg: '',
-        demoIps: []
+        demoIps: [],
+        dohEnabled: false,
+        dohDomain: '',
+        dohUrlPrimary: '',
+        dohUrlSecondary: '',
+        dohIpLock: true,
+        barState: 'idle',
+        barProto: '',
+        barChecking: false
       };
 
       function resolveDnsApiBase() {
@@ -10856,23 +11176,7 @@
         return parts.join('.');
       }
 
-      async function fetchPublicIpv4Fallback() {
-        try {
-          const ctrl = new AbortController();
-          const timer = setTimeout(function() { ctrl.abort(); }, 4000);
-          const resp = await fetch('https://api4.ipify.org?format=json', {
-            method: 'GET',
-            cache: 'no-store',
-            signal: ctrl.signal
-          });
-          clearTimeout(timer);
-          if (!resp.ok) return '';
-          const data = await resp.json();
-          return validateIpv4Client(data && data.ip);
-        } catch (e) {
-          return '';
-        }
-      }
+      // External IP lookup (ipify fallback) intentionally removed so the backend only trusts verified socket/proxy IPv4.
 
       function setDnsModalFeedback(type, message) {
         const box = document.getElementById('dnsModalFeedback');
@@ -11150,6 +11454,65 @@
             });
           }
         }
+
+        // Render DoH links box
+        const dohBox = document.getElementById('dnsDohBox');
+        if (dohBox) {
+          const showDoh = !!(gamingDnsState.dohEnabled && gamingDnsState.dohUrlPrimary && gamingDnsState.subActive);
+          dohBox.style.display = showDoh ? '' : 'none';
+          const pEl = document.getElementById('dnsDohPrimaryUrl');
+          const sEl = document.getElementById('dnsDohSecondaryUrl');
+          if (pEl) pEl.textContent = gamingDnsState.dohUrlPrimary || '--';
+          if (sEl) sEl.textContent = gamingDnsState.dohUrlSecondary || '--';
+          const lockBtn = document.getElementById('dnsDohLockToggleBtn');
+          const lockLbl = document.getElementById('lblDnsDohLockToggle');
+          if (lockBtn) {
+            lockBtn.disabled = gamingDnsState.busy;
+            lockBtn.classList.toggle('is-lock-on', !!gamingDnsState.dohIpLock);
+            const ic = lockBtn.querySelector('i');
+            if (ic) ic.className = 'fas ' + (gamingDnsState.dohIpLock ? 'fa-lock' : 'fa-unlock');
+          }
+          if (lockLbl) lockLbl.textContent = gamingDnsState.dohIpLock ? t.dns_doh_lock_on : t.dns_doh_lock_off;
+          const rotBtn = document.getElementById('dnsDohRotateBtn');
+          if (rotBtn) rotBtn.disabled = gamingDnsState.busy;
+        }
+
+        renderLiveDnsBottomBar();
+      }
+
+      function renderLiveDnsBottomBar() {
+        const bar = document.getElementById('dnsLiveBottomBar');
+        const txt = document.getElementById('dnsLiveBarText');
+        const openBtn = document.getElementById('dnsLiveBarOpenBtn');
+        if (!bar || !txt) return;
+        const t = translations[currentLang] || translations.fa;
+        if (openBtn) openBtn.textContent = t.dns_bar_btn_open;
+        if (!GAMING_DNS_CONFIG.enabled || !gamingDnsState.loaded) {
+          bar.className = 'dns-live-bottom-bar';
+          return;
+        }
+        bar.className = 'dns-live-bottom-bar is-visible';
+        if (gamingDnsState.barChecking) {
+          txt.textContent = t.dns_bar_checking;
+          return;
+        }
+        if (gamingDnsState.barState === 'full_ok') {
+          bar.classList.add('is-ok');
+          const protoTxt = gamingDnsState.barProto === 'doh' ? 'DoH' : 'UDP 53';
+          txt.textContent = (t.dns_bar_full_ok || '').replace('{proto}', protoTxt);
+        } else if (gamingDnsState.barState === 'ip_only_ok') {
+          bar.classList.add('is-ok');
+          txt.textContent = t.dns_bar_ip_only_ok;
+        } else if (gamingDnsState.barState === 'wrong_dns') {
+          bar.classList.add('is-warn');
+          txt.textContent = t.dns_bar_wrong_dns;
+        } else if (gamingDnsState.barState === 'vpn') {
+          bar.classList.add('is-warn');
+          txt.textContent = t.dns_bar_vpn;
+        } else {
+          bar.classList.add('is-fail');
+          txt.textContent = t.dns_bar_not_registered;
+        }
       }
 
       window._updateGamingDnsI18n = function(lang) {
@@ -11168,7 +11531,13 @@
           lblDnsQuotaTitle: t.dns_quota_title,
           lblDnsTestTitle: t.dns_test_title,
           lblDnsRegisteredTitle: t.dns_registered_title,
-          lblDnsModalClose: t.close
+          lblDnsModalClose: t.close,
+          lblDnsDohTitle: t.dns_doh_title,
+          lblDnsDohPrimary: t.dns_doh_primary,
+          lblDnsDohSecondary: t.dns_doh_secondary,
+          lblDnsDohRotate: t.dns_doh_rotate,
+          lblDnsDohProfile: t.dns_doh_profile,
+          lblDnsDohNote: t.dns_doh_note
         };
         Object.keys(map).forEach(function(id) {
           const el = document.getElementById(id);
@@ -11200,6 +11569,11 @@
             gamingDnsState.usedBytes = 483183820;
             gamingDnsState.quotaBytes = 10 * 1024 * 1024 * 1024;
             gamingDnsState.quotaExceeded = false;
+            gamingDnsState.dohEnabled = true;
+            gamingDnsState.dohDomain = 'dns.example.com';
+            gamingDnsState.dohUrlPrimary = 'https://dns.example.com/dq/demoToken1234567890';
+            gamingDnsState.dohUrlSecondary = 'https://dns.example.com/dns-query';
+            gamingDnsState.dohIpLock = true;
             gamingDnsState.lastErrorMsg = '';
             return;
           }
@@ -11245,15 +11619,20 @@
           gamingDnsState.usedBytes = Number(data.dns_used_bytes) || 0;
           gamingDnsState.quotaBytes = Number(data.dns_quota_bytes) || (10 * 1024 * 1024 * 1024);
           gamingDnsState.quotaExceeded = !!data.dns_quota_exceeded;
+          gamingDnsState.dohEnabled = !!data.doh_enabled;
+          gamingDnsState.dohDomain = data.doh_domain || '';
+          gamingDnsState.dohUrlPrimary = data.doh_url_primary || '';
+          gamingDnsState.dohUrlSecondary = data.doh_url_secondary || '';
+          gamingDnsState.dohIpLock = data.doh_ip_lock !== false;
 
-          if (!gamingDnsState.detectedIp) {
-            const v4 = await fetchPublicIpv4Fallback();
-            if (v4) {
-              gamingDnsState.detectedIp = v4;
+          if (!gamingDnsState.detectedIp && gamingDnsState.ipv6Client) {
+            gamingDnsState.lastErrorMsg = currentLang === 'fa'
+              ? 'اتصال شما با IPv6 است؛ برای ثبت آی‌پی لطفاً از اینترنت IPv4 استفاده کنید.'
+              : 'Your connection uses IPv6; please use IPv4 to register your IP.';
+            if (forceRefresh) {
+              setDnsModalFeedback('error', gamingDnsState.lastErrorMsg);
             }
-          }
-
-          if (!gamingDnsState.subActive && forceRefresh) {
+          } else if (!gamingDnsState.subActive && forceRefresh) {
             const t = translations[currentLang] || translations.fa;
             setDnsModalFeedback('error', t.dns_sub_inactive);
           } else if (gamingDnsState.quotaExceeded && forceRefresh) {
@@ -11269,6 +11648,9 @@
           gamingDnsState.loading = false;
           if (refreshBtn) refreshBtn.classList.remove('is-spinning');
           renderGamingDnsUI();
+          if (gamingDnsState.loaded) {
+            runLiveDnsBarCheck(false);
+          }
         }
       };
 
@@ -11282,8 +11664,11 @@
           return;
         }
         if (!gamingDnsState.detectedIp) {
-          gamingDnsState.detectedIp = await fetchPublicIpv4Fallback();
-          renderGamingDnsUI();
+          const ipv6Msg = currentLang === 'fa'
+            ? 'اتصال شما با IPv6 است؛ لطفاً موقتاً IPv6 را خاموش کنید یا با اینترنت IPv4 امتحان کنید.'
+            : 'Your connection uses IPv6; please temporarily disable IPv6 or switch to IPv4.';
+          setDnsModalFeedback('error', gamingDnsState.ipv6Client ? ipv6Msg : t.dns_invalid_ip);
+          return;
         }
         const targetIp = validateIpv4Client(gamingDnsState.detectedIp);
         if (!targetIp) {
@@ -11314,7 +11699,7 @@
           const resp = await fetch(base + '/api/dns/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sub_id: subId, ip: targetIp })
+            body: JSON.stringify({ sub_id: subId })
           });
           let data = {};
           try {
@@ -11333,12 +11718,18 @@
           if (typeof data.dns_used_bytes === 'number') gamingDnsState.usedBytes = data.dns_used_bytes;
           if (typeof data.dns_quota_bytes === 'number') gamingDnsState.quotaBytes = data.dns_quota_bytes;
           gamingDnsState.quotaExceeded = !!data.dns_quota_exceeded;
+          if (typeof data.doh_enabled === 'boolean') gamingDnsState.dohEnabled = data.doh_enabled;
+          if (data.doh_domain) gamingDnsState.dohDomain = data.doh_domain;
+          if (data.doh_url_primary) gamingDnsState.dohUrlPrimary = data.doh_url_primary;
+          if (data.doh_url_secondary) gamingDnsState.dohUrlSecondary = data.doh_url_secondary;
+          if (typeof data.doh_ip_lock === 'boolean') gamingDnsState.dohIpLock = data.doh_ip_lock;
 
           const finalIp = data.registered_ip || targetIp;
           const okMsg = (t.dns_reg_success || '').replace('{ip}', finalIp);
           setDnsModalFeedback('success', okMsg);
           showToast('✓ ' + okMsg);
           triggerHaptic(14);
+          setTimeout(function() { runLiveDnsBarCheck(true); }, 300);
         } catch (err) {
           setDnsModalFeedback('error', t.dns_network_error);
           showToast('❌ ' + t.dns_network_error);
@@ -11381,15 +11772,11 @@
             return;
           }
 
-          if (!gamingDnsState.detectedIp) {
-            gamingDnsState.detectedIp = await fetchPublicIpv4Fallback();
-          }
-
           const base = resolveDnsApiBase();
           const resp = await fetch(base + '/api/dns/test', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sub_id: subId, ip: gamingDnsState.detectedIp || '' })
+            body: JSON.stringify({ sub_id: subId })
           });
           let data = {};
           try {
@@ -11451,6 +11838,7 @@
           const okMsg = (t.dns_remove_success || '').replace('{ip}', ip);
           setDnsModalFeedback('success', okMsg);
           showToast('✓ ' + okMsg);
+          setTimeout(function() { runLiveDnsBarCheck(false); }, 250);
         } catch (err) {
           setDnsModalFeedback('error', t.dns_network_error);
         } finally {
@@ -11472,6 +11860,221 @@
           });
         } else if (fallbackCopy(ip, null, true)) {
           onSuccess();
+        }
+      };
+
+      function copyPlainTextValue(val, toastLabel, btn) {
+        if (!val) return;
+        const onSuccess = function() {
+          triggerButtonCopySuccess(btn);
+          showToast('✓ ' + toastLabel);
+        };
+        if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(onSuccess).catch(function() {
+            if (fallbackCopy(val, null, true)) onSuccess();
+          });
+        } else if (fallbackCopy(val, null, true)) {
+          onSuccess();
+        }
+      }
+
+      window.copyGamingDnsDoh = function(which, btn) {
+        const url = which === 2 ? gamingDnsState.dohUrlSecondary : gamingDnsState.dohUrlPrimary;
+        if (!url) return;
+        copyPlainTextValue(url, 'DoH: ' + (which === 2 ? 'Secondary' : 'Primary'), btn);
+      };
+
+      window.rotateGamingDnsDoh = async function() {
+        if (gamingDnsState.busy) return;
+        const t = translations[currentLang] || translations.fa;
+        setDnsModalFeedback('', '');
+        gamingDnsState.busy = true;
+        renderGamingDnsUI();
+        try {
+          if (isDnsDemoMode()) {
+            gamingDnsState.dohUrlPrimary = 'https://dns.example.com/dq/demo' + Math.random().toString(36).slice(2, 12);
+            showToast('✓ ' + t.dns_doh_rotate);
+            return;
+          }
+          const base = resolveDnsApiBase();
+          const resp = await fetch(base + '/api/dns/doh/rotate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sub_id: subId })
+          });
+          const data = await resp.json().catch(function() { return {}; });
+          if (!resp.ok || !data.ok) {
+            setDnsModalFeedback('error', getDnsLocalizedMsg(data, 'dns_network_error'));
+            return;
+          }
+          gamingDnsState.dohUrlPrimary = data.doh_url_primary || gamingDnsState.dohUrlPrimary;
+          gamingDnsState.dohUrlSecondary = data.doh_url_secondary || gamingDnsState.dohUrlSecondary;
+          showToast('✓ ' + (currentLang === 'fa' ? 'لینک جدید DoH ساخته شد' : 'DoH link rotated'));
+        } catch (err) {
+          setDnsModalFeedback('error', t.dns_network_error);
+        } finally {
+          gamingDnsState.busy = false;
+          renderGamingDnsUI();
+        }
+      };
+
+      window.toggleGamingDnsDohIpLock = async function() {
+        if (gamingDnsState.busy) return;
+        const t = translations[currentLang] || translations.fa;
+        const nextLock = !gamingDnsState.dohIpLock;
+        gamingDnsState.busy = true;
+        renderGamingDnsUI();
+        try {
+          if (isDnsDemoMode()) {
+            gamingDnsState.dohIpLock = nextLock;
+            return;
+          }
+          const base = resolveDnsApiBase();
+          const resp = await fetch(base + '/api/dns/doh/mode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sub_id: subId, ip_lock: nextLock })
+          });
+          const data = await resp.json().catch(function() { return {}; });
+          if (!resp.ok || !data.ok) {
+            setDnsModalFeedback('error', getDnsLocalizedMsg(data, 'dns_network_error'));
+            return;
+          }
+          gamingDnsState.dohIpLock = !!data.doh_ip_lock;
+        } catch (err) {
+          setDnsModalFeedback('error', t.dns_network_error);
+        } finally {
+          gamingDnsState.busy = false;
+          renderGamingDnsUI();
+        }
+      };
+
+      function escapeXmlAttr(s) {
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&apos;');
+      }
+
+      window.downloadGamingDnsMobileConfig = function() {
+        const dohUrl = gamingDnsState.dohUrlPrimary || gamingDnsState.dohUrlSecondary;
+        if (!dohUrl) return;
+        const domainLabel = escapeXmlAttr(gamingDnsState.dohDomain || 'gaming-dns');
+        const safeUrl = escapeXmlAttr(dohUrl);
+        const xml = [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+          '<plist version="1.0"><dict>',
+          '<key>PayloadContent</key><array><dict>',
+          '<key>DNSSettings</key><dict>',
+          '<key>DNSProtocol</key><string>HTTPS</string>',
+          '<key>ServerURL</key><string>' + safeUrl + '</string>',
+          '</dict>',
+          '<key>PayloadDescription</key><string>Gaming DNS Encrypted DoH</string>',
+          '<key>PayloadDisplayName</key><string>Gaming DNS (' + domainLabel + ')</string>',
+          '<key>PayloadIdentifier</key><string>com.gamingdns.doh.' + domainLabel + '</string>',
+          '<key>PayloadType</key><string>com.apple.dnsSettings.managed</string>',
+          '<key>PayloadUUID</key><string>7A3F9B21-6C4E-4D1A-9F5E-112233445566</string>',
+          '<key>PayloadVersion</key><integer>1</integer>',
+          '</dict></array>',
+          '<key>PayloadDisplayName</key><string>Gaming DNS DoH</string>',
+          '<key>PayloadIdentifier</key><string>com.gamingdns.profile.' + domainLabel + '</string>',
+          '<key>PayloadRemovalDisallowed</key><false/>',
+          '<key>PayloadType</key><string>Configuration</string>',
+          '<key>PayloadUUID</key><string>8B4E0C32-7D5F-4E2B-8A6F-665544332211</string>',
+          '<key>PayloadVersion</key><integer>1</integer>',
+          '</dict></plist>'
+        ].join('\n');
+        const blob = new Blob([xml], { type: 'application/x-apple-aspen-config' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'gaming-dns-doh.mobileconfig';
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(function() {
+          URL.revokeObjectURL(link.href);
+          link.remove();
+        }, 500);
+      };
+
+      window.runLiveDnsBarCheck = async function(forceCanary) {
+        if (!GAMING_DNS_CONFIG.enabled || !gamingDnsState.loaded) return;
+        const isCurrentReg = !!(
+          gamingDnsState.detectedIp &&
+          gamingDnsState.registeredIps.some(function(item) { return item.ip === gamingDnsState.detectedIp; })
+        );
+        if (gamingDnsState.isVpnWarning && !isCurrentReg) {
+          gamingDnsState.barState = 'vpn';
+          gamingDnsState.barChecking = false;
+          renderLiveDnsBottomBar();
+          return;
+        }
+        if (!gamingDnsState.subActive || !gamingDnsState.serviceEnabled || gamingDnsState.quotaExceeded || !isCurrentReg) {
+          gamingDnsState.barState = 'not_registered';
+          gamingDnsState.barChecking = false;
+          renderLiveDnsBottomBar();
+          return;
+        }
+        if (isDnsDemoMode()) {
+          gamingDnsState.barState = 'full_ok';
+          gamingDnsState.barProto = 'doh';
+          gamingDnsState.barChecking = false;
+          renderLiveDnsBottomBar();
+          return;
+        }
+        if (!gamingDnsState.dohEnabled) {
+          gamingDnsState.barState = 'ip_only_ok';
+          gamingDnsState.barChecking = false;
+          renderLiveDnsBottomBar();
+          return;
+        }
+        if (gamingDnsState.barChecking && !forceCanary) return;
+        gamingDnsState.barChecking = true;
+        renderLiveDnsBottomBar();
+        try {
+          const base = resolveDnsApiBase();
+          const sResp = await fetch(base + '/api/dns/canary/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sub_id: subId })
+          });
+          const sData = await sResp.json().catch(function() { return {}; });
+          if (!sResp.ok || !sData.ok || !sData.canary_host) {
+            gamingDnsState.barState = 'ip_only_ok';
+            return;
+          }
+          // Trigger a real browser DNS lookup for the one-time uncached canary hostname.
+          fetch('https://' + sData.canary_host + '/', { mode: 'no-cors', cache: 'no-store' }).catch(function() {});
+
+          let seen = false;
+          let proto = '';
+          for (let attempt = 0; attempt < 2; attempt++) {
+            await new Promise(function(resolve) { setTimeout(resolve, attempt === 0 ? 1200 : 1600); });
+            const cResp = await fetch(base + '/api/dns/canary/check', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sub_id: subId, nonce: sData.nonce })
+            });
+            const cData = await cResp.json().catch(function() { return {}; });
+            if (cResp.ok && cData.ok && cData.seen) {
+              seen = true;
+              proto = cData.proto || '';
+              break;
+            }
+          }
+          if (seen) {
+            gamingDnsState.barState = 'full_ok';
+            gamingDnsState.barProto = proto;
+          } else {
+            gamingDnsState.barState = 'wrong_dns';
+          }
+        } catch (err) {
+          gamingDnsState.barState = 'ip_only_ok';
+        } finally {
+          gamingDnsState.barChecking = false;
+          renderLiveDnsBottomBar();
         }
       };
 

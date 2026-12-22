@@ -134,6 +134,7 @@ PYEOF
   echo "Detected TLS cert from x-ui.db: ${SSL_CERT}"
 fi
 
+echo "WARNING: install-foreign.sh is legacy mode. Prefer unified install.sh (HTTPS + TLS pinning + strict headers)." >&2
 if [[ -n "${SSL_CERT}" || -n "${SSL_KEY}" ]]; then
   if [[ ! -f "${SSL_CERT}" || ! -f "${SSL_KEY}" ]]; then
     echo "ERROR: Both --ssl-cert and --ssl-key must exist for TLS mode." >&2
@@ -163,10 +164,12 @@ API_SECRET=${API_SECRET}
 DNS_PRIMARY_IP=
 DNS_SECONDARY_IP=
 MAX_IPS_PER_SUB=${MAX_IPS}
-TRUST_PROXY_HEADERS=true
+TRUST_PROXY_HEADERS=false
+TRUSTED_PROXY_IPS=127.0.0.1,::1
+TRUST_CLOUDFLARE_HEADERS=false
 KNOWN_VPN_IPS=
 SERVER_PUBLIC_IP=${SERVER_IP}
-CORS_ALLOW_ORIGIN=*
+CORS_ALLOW_ORIGIN=
 SYNC_INTERVAL_SECONDS=300
 RATE_LIMIT_PER_MIN=30
 EOF
