@@ -158,6 +158,8 @@ def render_dnsdist_config(
     doh_enabled: bool = False,
     doh_domain: str = "",
     doh_listen_port: int = 8053,
+    doh_cert: str = "",
+    doh_key: str = "",
     state_lua_file: str = "/etc/dnsdist/gaming-dns-state.lua",
     canary_log_file: str = "/var/lib/gaming-dns-canary/canary.log",
 ) -> str:
@@ -175,17 +177,31 @@ def render_dnsdist_config(
     if doh_enabled:
         escaped_state = state_lua_file.replace("\\", "\\\\").replace('"', '\\"')
         escaped_canary = canary_log_file.replace("\\", "\\\\").replace('"', '\\"')
-        escaped_dom = clean_doh_dom.replace(".", "%.")
+        escaped_dom = clean_doh_dom.replace("%", "%%").replace(".", "%.").replace("-", "%-")
+        if doh_cert and doh_key:
+            escaped_cert = doh_cert.replace("\\", "\\\\").replace('"', '\\"')
+            escaped_key = doh_key.replace("\\", "\\\\").replace('"', '\\"')
+            doh_bind_line = (
+                f'addDOHLocal("0.0.0.0:443", "{escaped_cert}", "{escaped_key}", '
+                '{"/dq/", "/dns-query"}, {reusePort=true, exactPathMatching=false, minTLSVersion="tls1.2"})'
+            )
+            doh_comment = "-- Native TLS 1.2+ DoH directly on :443 (HTTP/2 + nghttp2/h2o compatible, real TCP peer IP)"
+        else:
+            doh_bind_line = (
+                f'addDOHLocal("127.0.0.1:{doh_listen_port}", nil, nil, '
+                '{"/dq/", "/dns-query"}, {reusePort=true, trustForwardedForHeader=true, exactPathMatching=false})'
+            )
+            doh_comment = "-- DoH listener bound strictly to loopback behind reverse proxy"
         lines.extend(
             [
                 "",
-                "-- DoH listener bound strictly to loopback; Nginx terminates TLS on :443 and overwrites X-Forwarded-For",
-                f'addDOHLocal("127.0.0.1:{doh_listen_port}", nil, nil, {{"/dq/", "/dns-query"}}, {{reusePort=true, trustForwardedForHeader=true, exactPathMatching=false}})',
+                doh_comment,
+                doh_bind_line,
                 "",
                 "-- Dynamic Token + IP-Lock state reloaded atomically from Iran Agent",
                 f'local GAMING_STATE_PATH = "{escaped_state}"',
                 f'local GAMING_CANARY_LOG = "{escaped_canary}"',
-                f'local GAMING_CANARY_PAT = "^([a-f0-9]+)\\.test\\.{escaped_dom}%.?$"',
+                f'local GAMING_CANARY_PAT = "^([a-f0-9]+)%.test%.{escaped_dom}%.?$"',
                 "local gaming_state_ver = -1",
                 "local gaming_state = { service_enabled = true, allowed_ips = {}, tokens = {} }",
                 "",
@@ -222,38 +238,38 @@ def render_dnsdist_config(
                 "local function gamingAuthAndCanary(dq)",
                 "    local ok_p, proto = pcall(function() return dq:getProtocol() end)",
                 "    if not ok_p then proto = 'Do53' end",
-                "    local clientIp = dq:getRemote():toString()",
+                "    local clientIp = dq.remoteaddr:toString()",
                 "    local isDoh = (proto == 'DoH' or proto == 'DNS over HTTPS')",
                 "    if isDoh then",
                 "        if not gaming_state.service_enabled then",
-                "            return DNSAction.Refused",
+                "            return DNSAction.Refused, ''",
                 "        end",
                 "        local ok_h, hpath = pcall(function() return dq:getHTTPPath() end)",
                 "        if not ok_h or not hpath then hpath = '' end",
-                "        local token = hpath:match('^/dq/([A-Za-z0-9_-]+)$')",
+                "        local token = hpath:match('^/dq/([A-Za-z0-9_%-]+)$')",
                 "        if token then",
                 "            local entry = gaming_state.tokens and gaming_state.tokens[token]",
                 "            if not entry or not entry.quota_ok then",
-                "                return DNSAction.Refused",
+                "                return DNSAction.Refused, ''",
                 "            end",
                 "            if entry.ip_lock and not (entry.ips and entry.ips[clientIp]) then",
-                "                return DNSAction.Refused",
+                "                return DNSAction.Refused, ''",
                 "            end",
                 "        elseif hpath == '/dns-query' then",
                 "            if not (gaming_state.allowed_ips and gaming_state.allowed_ips[clientIp]) then",
-                "                return DNSAction.Refused",
+                "                return DNSAction.Refused, ''",
                 "            end",
                 "        else",
-                "            return DNSAction.Refused",
+                "            return DNSAction.Refused, ''",
                 "        end",
                 "    end",
                 "    local qname = dq.qname:toString():lower()",
                 "    local nonce = qname:match(GAMING_CANARY_PAT)",
                 "    if nonce then",
                 "        recordCanary(nonce, clientIp, isDoh and 'doh' or 'udp53')",
-                "        return DNSAction.Nxdomain",
+                "        return DNSAction.Nxdomain, ''",
                 "    end",
-                "    return DNSAction.None",
+                "    return DNSAction.None, ''",
                 "end",
                 "",
                 "addAction(AllRule(), LuaAction(gamingAuthAndCanary))",
@@ -541,6 +557,8 @@ def main() -> int:
             doh_enabled=bool(args.doh_enabled),
             doh_domain=args.doh_domain,
             doh_listen_port=args.doh_listen_port,
+            doh_cert=args.doh_cert,
+            doh_key=args.doh_key,
             state_lua_file=args.state_lua_file,
             canary_log_file=args.canary_log_file,
         )

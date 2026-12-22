@@ -334,6 +334,7 @@ else
   systemctl disable dnsdist 2>/dev/null || true
 fi
 rm -f /etc/nginx/sites-enabled/gaming-dns-doh.conf /etc/nginx/sites-available/gaming-dns-doh.conf
+rm -rf /etc/dnsdist/certs
 rm -f /etc/dnsdist/gaming-dns-state.lua
 rm -f /etc/systemd/system/dnsdist.service.d/gaming-dns.conf
 rm -f /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
@@ -466,29 +467,82 @@ PYEOF
     dnsdist_grp="dnsdist"
   fi
   if [[ "${doh_enabled}" -eq 1 ]]; then
-    mkdir -p /var/lib/gaming-dns-canary /etc/systemd/system/dnsdist.service.d
-    touch /var/lib/gaming-dns-canary/canary.log
-    if [[ -n "${dnsdist_grp}" ]]; then
-      chown "root:${dnsdist_grp}" /var/lib/gaming-dns-canary
-      chmod 0770 /var/lib/gaming-dns-canary
-      chown "root:${dnsdist_grp}" /var/lib/gaming-dns-canary/canary.log
-      chmod 0660 /var/lib/gaming-dns-canary/canary.log
-    else
-      chmod 0750 /var/lib/gaming-dns-canary
-      chmod 0640 /var/lib/gaming-dns-canary/canary.log
+    echo "  -> Issuing Let's Encrypt certificate for native DoH (${doh_domain})..."
+    mkdir -p /var/www/certbot /etc/nginx/sites-available /etc/nginx/sites-enabled
+    cat > /etc/nginx/sites-available/gaming-dns-doh.conf <<EOF
+server {
+    listen 80;
+    server_name ${doh_domain};
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 444;
+    }
+}
+EOF
+    ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
+    rm -f /etc/nginx/sites-enabled/default
+    if nginx -t >/dev/null 2>&1; then
+      systemctl enable --now nginx
+      systemctl reload nginx || systemctl restart nginx
     fi
-    cat > /etc/systemd/system/dnsdist.service.d/gaming-dns.conf <<'EOF'
+    if [[ ! -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      if ! certbot certonly --webroot -w /var/www/certbot -d "${doh_domain}" --agree-tos --register-unsafely-without-email --non-interactive; then
+        log_event "WARN" "E_DOH_CERT" "Certbot failed for ${doh_domain}; continuing without DoH TLS."
+        echo "  [!] Warning: Certbot failed for ${doh_domain}. Verify A record points to ${iran_ip} and port 80 is reachable." >&2
+        doh_enabled=0
+        doh_domain=""
+        rm -f /etc/nginx/sites-enabled/gaming-dns-doh.conf
+      fi
+    fi
+    if [[ "${doh_enabled}" -eq 1 && -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      mkdir -p /etc/dnsdist/certs /var/lib/gaming-dns-canary /etc/systemd/system/dnsdist.service.d /etc/letsencrypt/renewal-hooks/deploy
+      cp -L "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" /etc/dnsdist/certs/fullchain.pem
+      cp -L "/etc/letsencrypt/live/${doh_domain}/privkey.pem" /etc/dnsdist/certs/privkey.pem
+      doh_cert="/etc/dnsdist/certs/fullchain.pem"
+      doh_key="/etc/dnsdist/certs/privkey.pem"
+      touch /var/lib/gaming-dns-canary/canary.log
+      if [[ -n "${dnsdist_grp}" ]]; then
+        chown -R "root:${dnsdist_grp}" /etc/dnsdist/certs /var/lib/gaming-dns-canary
+        chmod 0750 /etc/dnsdist/certs
+        chmod 0640 /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
+        chmod 0770 /var/lib/gaming-dns-canary
+        chmod 0660 /var/lib/gaming-dns-canary/canary.log
+      else
+        chmod 0750 /etc/dnsdist/certs /var/lib/gaming-dns-canary
+        chmod 0640 /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem /var/lib/gaming-dns-canary/canary.log
+      fi
+      cat > /etc/systemd/system/dnsdist.service.d/gaming-dns.conf <<'EOF'
 [Service]
 ReadWritePaths=/var/lib/gaming-dns-canary
 EOF
-    systemctl daemon-reload
-    if [[ ! -f /etc/dnsdist/gaming-dns-state.lua ]]; then
-      printf -- "-- ver=0\nreturn { service_enabled = true, allowed_ips = {}, tokens = {} }\n" > /etc/dnsdist/gaming-dns-state.lua
-      if [[ -n "${dnsdist_grp}" ]]; then
-        chown "root:${dnsdist_grp}" /etc/dnsdist/gaming-dns-state.lua
+      systemctl daemon-reload
+      if [[ ! -f /etc/dnsdist/gaming-dns-state.lua ]]; then
+        printf -- "-- ver=0\nreturn { service_enabled = true, allowed_ips = {}, tokens = {} }\n" > /etc/dnsdist/gaming-dns-state.lua
+        if [[ -n "${dnsdist_grp}" ]]; then
+          chown "root:${dnsdist_grp}" /etc/dnsdist/gaming-dns-state.lua
+        fi
         chmod 0640 /etc/dnsdist/gaming-dns-state.lua
-      else
-        chmod 0640 /etc/dnsdist/gaming-dns-state.lua
+      fi
+      cat > /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh <<EOF
+#!/usr/bin/env bash
+set -e
+mkdir -p /etc/dnsdist/certs
+cp -L "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" /etc/dnsdist/certs/fullchain.pem
+cp -L "/etc/letsencrypt/live/${doh_domain}/privkey.pem" /etc/dnsdist/certs/privkey.pem
+if getent group _dnsdist >/dev/null 2>&1; then
+  chown root:_dnsdist /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
+elif getent group dnsdist >/dev/null 2>&1; then
+  chown root:dnsdist /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
+fi
+chmod 0640 /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
+systemctl restart dnsdist 2>/dev/null || true
+EOF
+      chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
+      if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+        ufw allow 80/tcp >/dev/null 2>&1 || true
+        ufw allow 443/tcp >/dev/null 2>&1 || true
       fi
     fi
   fi
@@ -497,6 +551,8 @@ EOF
     --doh-enabled "${doh_enabled}" \
     --doh-domain "${doh_domain}" \
     --doh-listen-port "${doh_listen_port}" \
+    --doh-cert "${doh_cert}" \
+    --doh-key "${doh_key}" \
     --state-lua-file /etc/dnsdist/gaming-dns-state.lua \
     --canary-log-file /var/lib/gaming-dns-canary/canary.log \
     --output /etc/dnsdist/dnsdist.conf
@@ -524,74 +580,8 @@ EOF
   systemctl enable --now dnsdist
   systemctl restart dnsdist
   verify_service_active "dnsdist"
-
   if [[ "${doh_enabled}" -eq 1 ]]; then
-    echo "  -> Issuing Let's Encrypt certificate & configuring Nginx TLS :443 for DoH (${doh_domain})..."
-    mkdir -p /var/www/certbot /etc/nginx/sites-available /etc/nginx/sites-enabled
-    cat > /etc/nginx/sites-available/gaming-dns-doh.conf <<EOF
-server {
-    listen 80;
-    server_name ${doh_domain};
-    location /.well-known/acme-challenge/ {
-        root /var/www/certbot;
-    }
-    location / {
-        return 444;
-    }
-}
-EOF
-    ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
-    rm -f /etc/nginx/sites-enabled/default
-    if nginx -t >/dev/null 2>&1; then
-      systemctl enable --now nginx
-      systemctl reload nginx || systemctl restart nginx
-    fi
-    if [[ ! -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
-      if ! certbot certonly --webroot -w /var/www/certbot -d "${doh_domain}" --agree-tos --register-unsafely-without-email --non-interactive; then
-        log_event "WARN" "E_DOH_CERT" "Certbot failed for ${doh_domain}; continuing without Nginx DoH TLS."
-        echo "  [!] Warning: Certbot failed for ${doh_domain}. Verify A record points to ${iran_ip} and port 80 is reachable." >&2
-        doh_enabled=0
-        doh_domain=""
-        rm -f /etc/nginx/sites-enabled/gaming-dns-doh.conf
-        python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
-          --mode dnsdist \
-          --doh-enabled 0 \
-          --output /etc/dnsdist/dnsdist.conf
-        if [[ -n "${dnsdist_grp}" ]]; then
-          chown "root:${dnsdist_grp}" /etc/dnsdist/dnsdist.conf
-          chmod 0640 /etc/dnsdist/dnsdist.conf
-        fi
-        systemctl restart dnsdist || true
-      fi
-    fi
-    if [[ "${doh_enabled}" -eq 1 && -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
-      doh_cert="/etc/letsencrypt/live/${doh_domain}/fullchain.pem"
-      doh_key="/etc/letsencrypt/live/${doh_domain}/privkey.pem"
-      python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
-        --mode nginx-doh-conf \
-        --doh-domain "${doh_domain}" \
-        --doh-cert "${doh_cert}" \
-        --doh-key "${doh_key}" \
-        --doh-listen-port "${doh_listen_port}" \
-        --output /etc/nginx/sites-available/gaming-dns-doh.conf
-      ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
-      if ! chk_out="$(nginx -t 2>&1)"; then
-        die_code "E_NGINX_TEST" "Nginx DoH config test failed: ${chk_out}" "Inspect /etc/nginx/sites-available/gaming-dns-doh.conf."
-      fi
-      systemctl reload nginx || systemctl restart nginx
-      verify_service_active "nginx"
-      mkdir -p /etc/letsencrypt/renewal-hooks/deploy
-      cat > /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh <<'EOF'
-#!/usr/bin/env bash
-systemctl reload nginx 2>/dev/null || true
-EOF
-      chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
-      if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
-        ufw allow 80/tcp >/dev/null 2>&1 || true
-        ufw allow 443/tcp >/dev/null 2>&1 || true
-      fi
-      echo "  -> DoH active: https://${doh_domain}/dq/<token> and https://${doh_domain}/dns-query"
-    fi
+    echo "  -> Native DoH active on :443: https://${doh_domain}/dq/<token> and https://${doh_domain}/dns-query"
   fi
 
   echo "[4/7] Configuring ipset 'dns_users' (TTL 24h) & atomic DROP firewall chains..."

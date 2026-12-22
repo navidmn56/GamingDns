@@ -293,14 +293,28 @@ def test_config_renderer(tmp: Path) -> None:
     doh_dnsdist = render_dns_configs.render_dnsdist_config(
         unbound_port=5353,
         doh_enabled=True,
+        doh_domain="my-dns.example.net",
+        doh_cert="/etc/dnsdist/certs/fullchain.pem",
+        doh_key="/etc/dnsdist/certs/privkey.pem",
+    )
+    assert 'addDOHLocal("0.0.0.0:443", "/etc/dnsdist/certs/fullchain.pem", "/etc/dnsdist/certs/privkey.pem"' in doh_dnsdist
+    assert 'minTLSVersion="tls1.2"' in doh_dnsdist
+    assert "exactPathMatching=false" in doh_dnsdist
+    assert "dq.remoteaddr:toString()" in doh_dnsdist
+    assert "dq:getRemote()" not in doh_dnsdist
+    assert r"\.test\." not in doh_dnsdist
+    assert "%.test%.my%-dns%.example%.net%.?$" in doh_dnsdist
+    assert "gamingAuthAndCanary" in doh_dnsdist and "recordCanary" in doh_dnsdist
+
+    doh_dnsdist_proxy = render_dns_configs.render_dnsdist_config(
+        unbound_port=5353,
+        doh_enabled=True,
         doh_domain="dns.example.net",
         doh_listen_port=8053,
     )
-    assert 'addDOHLocal("127.0.0.1:8053"' in doh_dnsdist
-    assert "0.0.0.0:8053" not in doh_dnsdist
-    assert "trustForwardedForHeader=true" in doh_dnsdist
-    assert "exactPathMatching=false" in doh_dnsdist
-    assert "gamingAuthAndCanary" in doh_dnsdist and "recordCanary" in doh_dnsdist
+    assert 'addDOHLocal("127.0.0.1:8053"' in doh_dnsdist_proxy
+    assert "0.0.0.0:8053" not in doh_dnsdist_proxy
+    assert "trustForwardedForHeader=true" in doh_dnsdist_proxy
 
     doh_nginx = render_dns_configs.render_nginx_doh_conf(
         "dns.example.net",
