@@ -746,6 +746,8 @@ def run_tests() -> None:
                 [
                     'tcp LISTEN 0 4096 *:443 *:* users:(("nginx",pid=123,fd=6))',
                     'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("dnsdist",pid=124,fd=7))',
+                    'udp UNCONN 0 0 127.0.0.1:53 0.0.0.0:* users:(("unbound",pid=846,fd=5))',
+                    'tcp LISTEN 0 256 127.0.0.1:53 0.0.0.0:* users:(("unbound",pid=846,fd=6))',
                 ]
             )
             assert diagnostics.check_port_conflicts(ok_ss, diagnostics.ROLE_PORT_SPECS["sni"]) == []

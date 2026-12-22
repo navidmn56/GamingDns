@@ -50,8 +50,8 @@ _ADDR_PORT_RE = re.compile(r":(\d+)$")
 
 ROLE_PORT_SPECS: dict[str, list[dict[str, Any]]] = {
     "iran": [
-        {"port": 53, "proto": "udp", "allowed_procs": ["dnsdist", "systemd-resolve", "systemd-resolved"]},
-        {"port": 53, "proto": "tcp", "allowed_procs": ["dnsdist", "systemd-resolve", "systemd-resolved"]},
+        {"port": 53, "proto": "udp", "allowed_procs": ["dnsdist", "unbound", "systemd-resolve", "systemd-resolved"]},
+        {"port": 53, "proto": "tcp", "allowed_procs": ["dnsdist", "unbound", "systemd-resolve", "systemd-resolved"]},
         {"port": 5353, "proto": "udp", "allowed_procs": ["unbound"]},
         {"port": 5353, "proto": "tcp", "allowed_procs": ["unbound"]},
         {"port": 9853, "proto": "tcp", "allowed_procs": ["python3", "python"]},
