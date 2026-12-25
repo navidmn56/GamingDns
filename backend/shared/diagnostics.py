@@ -48,7 +48,7 @@ ERROR_HINTS: dict[str, str] = {
     "E_LOG_MISSING": "Nginx stream usage log does not exist yet; it is created on the first proxied game connection.",
 }
 
-_SETUP_TOKEN_RE = re.compile(r"(--setup-(?:iran|foreign|sni)\s+[\"']?)([A-Za-z0-9_=-]{16,})([\"']?)")
+_SETUP_TOKEN_RE = re.compile(r"(--setup-(?:iran|foreign-sni|foreign|sni)\s+[\"']?)([A-Za-z0-9_=-]{16,})([\"']?)")
 _SECRET_KV_RE = re.compile(
     r"(\b(?:API_SECRET|X-Signature|IRAN_TLS_FINGERPRINT|X-Gaming-Edge-Key|api_secret|signature|edge_key|token)\s*(?:[:=]\s*|\s+)[\"']?)([^\s\"',;}]{8,})([\"']?)",
     re.I,
@@ -479,7 +479,7 @@ def print_logs_report(lines: int = 40) -> int:
 
 def grade_ping_ms(avg_ms: float | None, loss_pct: float = 0.0) -> tuple[str, str]:
     """Return (grade, summary) for gaming latency quality."""
-    if avg_ms is None or avg_ms <= 0 or loss_pct >= 100.0:
+    if avg_ms is None or avg_ms < 0 or loss_pct >= 100.0:
         return "UNREACHABLE", "No response"
     if loss_pct > 2.0 or avg_ms > 155.0:
         return "POOR", f"High latency/loss (avg={avg_ms:.1f}ms, loss={loss_pct:.0f}%)"
@@ -946,6 +946,7 @@ def run_three_server_test(
     foreign_ip = foreign_ip.strip()
     sni_ip = sni_ip.strip()
     doh_domain = doh_domain.strip().lower().rstrip(".")
+    combined_foreign_sni = bool(foreign_ip and sni_ip and foreign_ip == sni_ip)
 
     # A. Local port occupancy & internal-loopback audit
     ss_txt = get_ss_output()
@@ -960,15 +961,26 @@ def run_three_server_test(
                 internal_exposed.append(h)
 
     # B. Multi-sample ping & TCP RTT benchmark
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        f_iran_lat = pool.submit(measure_host_latency, iran_ip, [53, 443, 9853])
-        f_for_lat = pool.submit(measure_host_latency, foreign_ip, [foreign_port or 8787, 443])
-        f_sni_lat = pool.submit(measure_host_latency, sni_ip, [443])
-        latency = {
-            "iran": f_iran_lat.result(),
-            "foreign": f_for_lat.result(),
-            "sni": f_sni_lat.result(),
-        }
+    if combined_foreign_sni:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_iran_lat = pool.submit(measure_host_latency, iran_ip, [53, 443, 9853])
+            f_comb_lat = pool.submit(measure_host_latency, foreign_ip, [443, foreign_port or 8787])
+            comb_res = f_comb_lat.result()
+            latency = {
+                "iran": f_iran_lat.result(),
+                "foreign": comb_res,
+                "sni": comb_res,
+            }
+    else:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_iran_lat = pool.submit(measure_host_latency, iran_ip, [53, 443, 9853])
+            f_for_lat = pool.submit(measure_host_latency, foreign_ip, [foreign_port or 8787, 443])
+            f_sni_lat = pool.submit(measure_host_latency, sni_ip, [443])
+            latency = {
+                "iran": f_iran_lat.result(),
+                "foreign": f_for_lat.result(),
+                "sni": f_sni_lat.result(),
+            }
 
     # C. Iran DNS + DoH + Edge API check
     dns_host = "127.0.0.1" if Path("/etc/gaming-dns-agent/config.env").is_file() else iran_ip
@@ -1038,6 +1050,7 @@ def run_three_server_test(
 
     return {
         "overall_status": overall_status,
+        "topology": "2-server" if combined_foreign_sni else "3-server",
         "ips": {"iran": iran_ip, "foreign": foreign_ip, "sni": sni_ip, "doh_domain": doh_domain},
         "local_ports": key_ports,
         "internal_exposed": internal_exposed,
@@ -1069,12 +1082,18 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     c = lambda s: _ansi("36", s, use_color)
     d = lambda s: _ansi("2", s, use_color)
 
+    is_2srv = report.get("topology") == "2-server"
     cols = shutil.get_terminal_size((78, 24)).columns
     box_w = min(max(cols - 2, 44), 68)
     inner_w = box_w - 2
-    title = "GamingDns — Live 3-Server Connection & Ping Test"
-    if len(title) > inner_w:
-        title = "GamingDns — 3-Server Test"
+    if is_2srv:
+        title = "GamingDns — Live 2-Server Test (Foreign+SNI Combined)"
+        if len(title) > inner_w:
+            title = "GamingDns — 2-Server Test"
+    else:
+        title = "GamingDns — Live 3-Server Connection & Ping Test"
+        if len(title) > inner_w:
+            title = "GamingDns — 3-Server Test"
     pad_left = max(0, (inner_w - len(title)) // 2)
     pad_right = max(0, inner_w - len(title) - pad_left)
     line_eq = "═" * box_w
@@ -1083,7 +1102,10 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     print(c("╔" + "═" * inner_w + "╗"))
     print(c("║") + (" " * pad_left) + b(title) + (" " * pad_right) + c("║"))
     print(c("╚" + "═" * inner_w + "╝"))
-    print(f"  Iran DNS: {b(ips['iran'])} | Foreign: {b(ips['foreign'])} | SNI: {b(ips['sni'])}")
+    if is_2srv:
+        print(f"  Iran DNS: {b(ips['iran'])} | Foreign+SNI: {b(ips['foreign'])}")
+    else:
+        print(f"  Iran DNS: {b(ips['iran'])} | Foreign: {b(ips['foreign'])} | SNI: {b(ips['sni'])}")
     if ips.get("doh_domain"):
         print(f"  DoH Domain: {b(ips['doh_domain'])}")
 
@@ -1101,7 +1123,12 @@ def print_three_server_report(report: dict[str, Any]) -> int:
         print(d("  (ss output unavailable on this host)"))
 
     print("\n" + b("[2] Multi-Sample Ping & Jitter"))
-    for role_key, label in (("iran", "Iran DNS   "), ("foreign", "Foreign UI "), ("sni", "SNI Proxy  ")):
+    lat_rows = (
+        (("iran", "Iran DNS   "), ("foreign", "Foreign+SNI"))
+        if is_2srv
+        else (("iran", "Iran DNS   "), ("foreign", "Foreign UI "), ("sni", "SNI Proxy  "))
+    )
+    for role_key, label in lat_rows:
         lat = report["latency"][role_key]
         grade = lat["grade"]
         badge = g(grade) if grade in ("EXCELLENT", "GOOD") else (y(grade) if grade == "FAIR" else r(grade))

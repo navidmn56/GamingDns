@@ -1213,6 +1213,57 @@ def run_tests() -> None:
             redacted_nginx = diagnostics.redact_secrets(f'proxy_set_header X-Gaming-Edge-Key "{test_edge_key}";')
             assert test_edge_key not in redacted_nginx and "<REDACTED>" in redacted_nginx, redacted_nginx
 
+            # 13. 2-Server Mode optimizations (ping grading 0.0ms, stream tuning, redaction, 2-server report)
+            assert diagnostics.grade_ping_ms(0.0, 0.0)[0] == "EXCELLENT"
+            assert diagnostics.grade_ping_ms(0.0, 100.0)[0] == "UNREACHABLE"
+            assert diagnostics.grade_ping_ms(-1.0, 0.0)[0] == "UNREACHABLE"
+
+            redacted_fsni = diagnostics.redact_secrets("--setup-foreign-sni eyJ1IjoiaHR0cHM6Ly8xLjIuMy40Ojk4NTMifQ")
+            assert "eyJ1IjoiaHR0cHM6Ly8xLjIuMy40Ojk4NTMifQ" not in redacted_fsni and "<REDACTED>" in redacted_fsni
+
+            stream_conf = render_dns_configs.render_nginx_stream_conf()
+            assert "tcp_nodelay on;" in stream_conf, stream_conf
+            assert "proxy_socket_keepalive on;" in stream_conf, stream_conf
+            assert 'default "";' in stream_conf, stream_conf
+
+            import io as _io
+            _sample_lat = {
+                "host": "5.120.99.10",
+                "icmp": {"ok": True, "avg_ms": 0.0, "jitter_ms": 0.0, "loss_pct": 0.0},
+                "tcp": {"ok": True, "port": 53, "avg_ms": 0.5},
+                "grade": "EXCELLENT",
+            }
+            _sample_comb = {
+                "host": "203.0.113.10",
+                "icmp": {"ok": True, "avg_ms": 60.0, "jitter_ms": 1.0, "loss_pct": 0.0},
+                "tcp": {"ok": True, "port": 443, "avg_ms": 62.0},
+                "grade": "GOOD",
+            }
+            _rep2 = {
+                "overall_status": "WORKING",
+                "topology": "2-server",
+                "ips": {"iran": "5.120.99.10", "foreign": "203.0.113.10", "sni": "203.0.113.10", "doh_domain": ""},
+                "local_ports": [],
+                "internal_exposed": [],
+                "latency": {"iran": _sample_lat, "foreign": _sample_comb, "sni": _sample_comb},
+                "ping_verdict": "GOOD",
+                "dns_health": {"ok": True, "checks": {}},
+                "doh_check": {"enabled": False, "ok": False, "detail": "skipped"},
+                "edge_api_check": {"enabled": False, "ok": False, "detail": "skipped"},
+                "foreign_health": {"ok": True, "xui_db": True, "iran_agent": True, "latency_ms": 40.0, "error": ""},
+                "game_probes": [],
+                "games_ok_count": 0,
+                "games_total_count": 0,
+                "sni_open_relay_safe": True,
+                "sni_open_relay_detail": "DROPPED as expected",
+                "metering": {"status": "READY", "detail": "ok"},
+            }
+            _buf = _io.StringIO()
+            with contextlib.redirect_stdout(_buf):
+                _rc = diagnostics.print_three_server_report(_rep2)
+            _out2 = _buf.getvalue()
+            assert _rc == 0 and "2-Server" in _out2 and "Foreign+SNI" in _out2, _out2
+
             print("ALL E2E TESTS PASSED")
         finally:
             dns_stop.set()

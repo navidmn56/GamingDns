@@ -493,6 +493,8 @@ def render_nginx_stream_conf(
         "        listen 443 reuseport;",
         "        ssl_preread on;",
         "        preread_timeout 5s;",
+        "        tcp_nodelay on;",
+        "        proxy_socket_keepalive on;",
         "        limit_conn sni_conn 60;",
         "        proxy_connect_timeout 5s;",
         "        proxy_timeout 600s;",
