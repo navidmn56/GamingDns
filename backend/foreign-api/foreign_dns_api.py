@@ -331,6 +331,10 @@ def compute_hmac_signature(
     return hmac.new(secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def compute_edge_key(api_secret: str) -> str:
+    return hmac.new(api_secret.encode("utf-8"), b"gaming-dns-edge", hashlib.sha256).hexdigest()
+
+
 class IranAgentError(Exception):
     def __init__(self, status: int, detail: str) -> None:
         super().__init__(detail)
@@ -888,13 +892,23 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
 
         trusted_proxies = self.server.cfg.trusted_proxy_ips
         peer_is_trusted_proxy = peer_norm in trusted_proxies
+        is_loopback_proxy = bool(peer_addr is not None and peer_addr.is_loopback and peer_is_trusted_proxy)
+        edge_key_hdr = (self.headers.get("X-Gaming-Edge-Key") or "").strip().lower()
+        expected_edge_key = compute_edge_key(self.server.cfg.api_secret)
+        is_verified_remote_edge = bool(
+            peer_is_trusted_proxy
+            and not is_loopback_proxy
+            and len(edge_key_hdr) == 64
+            and hmac.compare_digest(edge_key_hdr, expected_edge_key)
+        )
         peer_is_cloudflare = bool(peer_addr is not None and is_cloudflare_ip(peer_addr))
 
         candidate_raw = peer_norm
         ip_source = "direct"
         trust_cf_headers = False
 
-        if self.server.cfg.trust_proxy_headers and peer_is_trusted_proxy:
+        if self.server.cfg.trust_proxy_headers and (is_loopback_proxy or is_verified_remote_edge):
+            proxy_label = "iran_edge_verified" if is_verified_remote_edge else "proxy"
             real_ip = (self.headers.get("X-Real-IP") or "").strip()
             # Walk X-Forwarded-For right-to-left and pick the first untrusted hop (never the client-spoofable leftmost value).
             xff_picked = ""
@@ -932,16 +946,16 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     ip_source = "cloudflare_verified"
                 elif real_ip:
                     candidate_raw = real_ip
-                    ip_source = "proxy_real_ip"
+                    ip_source = "iran_edge_verified" if is_verified_remote_edge else "proxy_real_ip"
                 elif xff_picked:
                     candidate_raw = xff_picked
-                    ip_source = "proxy_xff"
+                    ip_source = "iran_edge_verified" if is_verified_remote_edge else "proxy_xff"
             elif real_ip:
                 candidate_raw = real_ip
-                ip_source = "proxy_real_ip"
+                ip_source = proxy_label if is_verified_remote_edge else "proxy_real_ip"
             elif xff_picked:
                 candidate_raw = xff_picked
-                ip_source = "proxy_xff"
+                ip_source = proxy_label if is_verified_remote_edge else "proxy_xff"
         elif peer_is_cloudflare:
             # Direct TLS :8787 behind Cloudflare: peer socket itself belongs to official Cloudflare CIDRs.
             trust_cf_headers = True

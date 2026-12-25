@@ -50,7 +50,7 @@ ERROR_HINTS: dict[str, str] = {
 
 _SETUP_TOKEN_RE = re.compile(r"(--setup-(?:iran|foreign|sni)\s+[\"']?)([A-Za-z0-9_=-]{16,})([\"']?)")
 _SECRET_KV_RE = re.compile(
-    r"(\b(?:API_SECRET|X-Signature|IRAN_TLS_FINGERPRINT|api_secret|signature|token)\s*[:=]\s*[\"']?)([^\s\"',}]{8,})([\"']?)",
+    r"(\b(?:API_SECRET|X-Signature|IRAN_TLS_FINGERPRINT|X-Gaming-Edge-Key|api_secret|signature|edge_key|token)\s*(?:[:=]\s*|\s+)[\"']?)([^\s\"',;}]{8,})([\"']?)",
     re.I,
 )
 _PROC_RE = re.compile(r'\("([^"]+)",pid=(\d+)')
@@ -867,6 +867,73 @@ def _probe_doh_endpoint(doh_domain: str, iran_ip: str = "") -> dict[str, Any]:
         return {"enabled": True, "ok": False, "status": 0, "latency_ms": 0.0, "detail": str(exc)}
 
 
+def _probe_edge_api_endpoint(doh_domain: str) -> dict[str, Any]:
+    clean_dom = doh_domain.strip().lower().rstrip(".")
+    if not clean_dom:
+        return {
+            "enabled": False,
+            "ok": False,
+            "status": 0,
+            "latency_ms": 0.0,
+            "xui_db": False,
+            "iran_agent": False,
+            "detail": "skipped (no DoH/Edge domain provided)",
+        }
+    url = f"https://{clean_dom}/api/dns/health"
+    ctx = ssl.create_default_context()
+    t0 = time.perf_counter()
+    try:
+        with urllib.request.urlopen(url, timeout=5.0, context=ctx) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(raw) if raw else {}
+            ms = round((time.perf_counter() - t0) * 1000.0, 1)
+            ok = bool(data.get("ok"))
+            return {
+                "enabled": True,
+                "ok": ok,
+                "status": resp.status,
+                "latency_ms": ms,
+                "xui_db": bool(data.get("xui_db")),
+                "iran_agent": bool(data.get("iran_agent")),
+                "detail": f"xui_db={bool(data.get('xui_db'))} iran_agent={bool(data.get('iran_agent'))} ({ms}ms)",
+            }
+    except urllib.error.HTTPError as exc:
+        ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            data = json.loads(raw)
+            err = data.get("iran_error") or data.get("xui_error") or f"HTTP {exc.code}"
+            return {
+                "enabled": True,
+                "ok": False,
+                "status": exc.code,
+                "latency_ms": ms,
+                "xui_db": bool(data.get("xui_db")),
+                "iran_agent": bool(data.get("iran_agent")),
+                "detail": f"HTTP {exc.code}: {err} ({ms}ms)",
+            }
+        except Exception:
+            return {
+                "enabled": True,
+                "ok": False,
+                "status": exc.code,
+                "latency_ms": ms,
+                "xui_db": False,
+                "iran_agent": False,
+                "detail": f"HTTP {exc.code} ({ms}ms)",
+            }
+    except Exception as exc:
+        return {
+            "enabled": True,
+            "ok": False,
+            "status": 0,
+            "latency_ms": 0.0,
+            "xui_db": False,
+            "iran_agent": False,
+            "detail": str(exc),
+        }
+
+
 def run_three_server_test(
     iran_ip: str,
     foreign_ip: str,
@@ -903,10 +970,11 @@ def run_three_server_test(
             "sni": f_sni_lat.result(),
         }
 
-    # C. Iran DNS + DoH check
+    # C. Iran DNS + DoH + Edge API check
     dns_host = "127.0.0.1" if Path("/etc/gaming-dns-agent/config.env").is_file() else iran_ip
     dns_health = diagnose_dns_health(dns_host, 53, sni_ip=sni_ip)
     doh_check = _probe_doh_endpoint(doh_domain, iran_ip=iran_ip)
+    edge_api_check = _probe_edge_api_endpoint(doh_domain)
 
     # D. Foreign 3X-UI API health check
     foreign_health = _probe_foreign_health_url(foreign_ip, foreign_port=foreign_port)
@@ -963,6 +1031,7 @@ def run_three_server_test(
         and non_whitelist_dropped
         and not internal_exposed
         and (not doh_check["enabled"] or doh_check["ok"])
+        and (not edge_api_check["enabled"] or edge_api_check["ok"])
     )
     partial_ok = bool((dns_health.get("ok") or foreign_health.get("ok") or games_ok > 0) and non_whitelist_dropped)
     overall_status = "WORKING" if critical_ok else ("PARTIAL" if partial_ok else "FAILED")
@@ -976,6 +1045,7 @@ def run_three_server_test(
         "ping_verdict": ping_verdict,
         "dns_health": dns_health,
         "doh_check": doh_check,
+        "edge_api_check": edge_api_check,
         "foreign_health": foreign_health,
         "game_probes": game_probes,
         "games_ok_count": games_ok,
@@ -1068,6 +1138,13 @@ def print_three_server_report(report: dict[str, Any]) -> int:
         print(f"  [{dm}] DoH TLS :443     -> {doh['detail']}")
     else:
         print(f"  [{d('SKIP')}] DoH TLS :443     -> {doh['detail']}")
+
+    edge_api = report.get("edge_api_check") or {"enabled": False, "detail": "skipped"}
+    if edge_api.get("enabled"):
+        em = g("PASS") if edge_api["ok"] else r("FAIL")
+        print(f"  [{em}] Edge API /api/dns -> {edge_api['detail']}")
+    else:
+        print(f"  [{d('SKIP')}] Edge API /api/dns -> {edge_api['detail']}")
 
     fh = report["foreign_health"]
     fm = g("PASS") if fh["ok"] else r("FAIL")

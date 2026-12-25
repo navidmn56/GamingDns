@@ -29,7 +29,7 @@ fi
 redact_text() {
   sed -E \
     -e 's/(--setup-(iran|foreign|sni)[[:space:]]+"?)[^[:space:]"]+("?)/\1<REDACTED>\3/g' \
-    -e 's/(API_SECRET|X-Signature|IRAN_TLS_FINGERPRINT)=[^[:space:]]+/\1=<REDACTED>/g'
+    -e 's/(API_SECRET|X-Signature|IRAN_TLS_FINGERPRINT|X-Gaming-Edge-Key)([[:space:]]*[:=][[:space:]]*|[[:space:]]+)"?[^[:space:]";]+"?/\1\2<REDACTED>/g'
 }
 
 log_event() {
@@ -221,7 +221,7 @@ prompt_ipv4() {
 }
 
 make_setup_token() {
-  python3 - "$1" "$2" "$3" "$4" "$5" "$6" <<'PYEOF'
+  python3 - "$1" "$2" "$3" "$4" "$5" "$6" "${7:-}" <<'PYEOF'
 import base64, json, sys
 payload = {
     "u": sys.argv[1],
@@ -230,6 +230,7 @@ payload = {
     "iran_ip": sys.argv[4],
     "foreign_ip": sys.argv[5],
     "sni_ip": sys.argv[6],
+    "doh": sys.argv[7].strip(),
 }
 print(base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode())
 PYEOF
@@ -248,7 +249,7 @@ try:
         sys.exit(2)
 except Exception:
     sys.exit(2)
-for key in ("u", "s", "fp", "iran_ip", "foreign_ip", "sni_ip"):
+for key in ("u", "s", "fp", "iran_ip", "foreign_ip", "sni_ip", "doh"):
     print(str(data.get(key, "")).strip())
 PYEOF
 }
@@ -393,6 +394,15 @@ setup_iran() {
     iran_ip="$(echo "${parsed}" | sed -n '4p')"
     foreign_ip="$(echo "${parsed}" | sed -n '5p')"
     sni_ip="$(echo "${parsed}" | sed -n '6p')"
+    doh_domain="$(echo "${parsed}" | sed -n '7p' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')"
+    if [[ -n "${doh_domain}" ]]; then
+      if python3 -c "import re,sys; sys.exit(0 if re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', sys.argv[1]) else 1)" "${doh_domain}"; then
+        doh_enabled=1
+      else
+        echo "  [!] Invalid DoH domain in token; skipping DoH setup." >&2
+        doh_domain=""
+      fi
+    fi
   fi
 
   local detected_ip=""
@@ -493,9 +503,10 @@ PYEOF
     dnsdist_grp="dnsdist"
   fi
   if [[ "${doh_enabled}" -eq 1 ]]; then
-    echo "  -> Issuing Let's Encrypt certificate for native DoH (${doh_domain})..."
+    echo "  -> Configuring Let's Encrypt certificate & Iran Edge Nginx :443 (DoH + /api/dns/) for ${doh_domain}..."
     mkdir -p /var/www/certbot /etc/nginx/sites-available /etc/nginx/sites-enabled
-    cat > /etc/nginx/sites-available/gaming-dns-doh.conf <<EOF
+    if [[ ! -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      cat > /etc/nginx/sites-available/gaming-dns-doh.conf <<EOF
 server {
     listen 80;
     server_name ${doh_domain};
@@ -507,13 +518,13 @@ server {
     }
 }
 EOF
-    ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
-    rm -f /etc/nginx/sites-enabled/default
-    if nginx -t >/dev/null 2>&1; then
-      systemctl enable --now nginx
-      systemctl reload nginx || systemctl restart nginx
-    fi
-    if [[ ! -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      chmod 0644 /etc/nginx/sites-available/gaming-dns-doh.conf
+      ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
+      rm -f /etc/nginx/sites-enabled/default
+      if nginx -t >/dev/null 2>&1; then
+        systemctl enable --now nginx
+        systemctl reload nginx || systemctl restart nginx
+      fi
       if ! certbot certonly --webroot -w /var/www/certbot -d "${doh_domain}" --agree-tos --register-unsafely-without-email --non-interactive; then
         log_event "WARN" "E_DOH_CERT" "Certbot failed for ${doh_domain}; continuing without DoH TLS."
         echo "  [!] Warning: Certbot failed for ${doh_domain}. Verify A record points to ${iran_ip} and port 80 is reachable." >&2
@@ -523,21 +534,18 @@ EOF
       fi
     fi
     if [[ "${doh_enabled}" -eq 1 && -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
-      mkdir -p /etc/dnsdist/certs /var/lib/gaming-dns-canary /etc/systemd/system/dnsdist.service.d /etc/letsencrypt/renewal-hooks/deploy
-      cp -L "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" /etc/dnsdist/certs/fullchain.pem
-      cp -L "/etc/letsencrypt/live/${doh_domain}/privkey.pem" /etc/dnsdist/certs/privkey.pem
-      doh_cert="/etc/dnsdist/certs/fullchain.pem"
-      doh_key="/etc/dnsdist/certs/privkey.pem"
+      # Keep doh_cert/doh_key empty so dnsdist listens strictly on loopback 127.0.0.1:8053 behind Nginx :443.
+      doh_cert=""
+      doh_key=""
+      mkdir -p /var/lib/gaming-dns-canary /etc/systemd/system/dnsdist.service.d /etc/letsencrypt/renewal-hooks/deploy
       touch /var/lib/gaming-dns-canary/canary.log
       if [[ -n "${dnsdist_grp}" ]]; then
-        chown -R "root:${dnsdist_grp}" /etc/dnsdist/certs /var/lib/gaming-dns-canary
-        chmod 0750 /etc/dnsdist/certs
-        chmod 0640 /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
+        chown -R "root:${dnsdist_grp}" /var/lib/gaming-dns-canary
         chmod 0770 /var/lib/gaming-dns-canary
         chmod 0660 /var/lib/gaming-dns-canary/canary.log
       else
-        chmod 0750 /etc/dnsdist/certs /var/lib/gaming-dns-canary
-        chmod 0640 /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem /var/lib/gaming-dns-canary/canary.log
+        chmod 0750 /var/lib/gaming-dns-canary
+        chmod 0640 /var/lib/gaming-dns-canary/canary.log
       fi
       cat > /etc/systemd/system/dnsdist.service.d/gaming-dns.conf <<'EOF'
 [Service]
@@ -551,19 +559,25 @@ EOF
         fi
         chmod 0640 /etc/dnsdist/gaming-dns-state.lua
       fi
-      cat > /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh <<EOF
+      local edge_key=""
+      edge_key="$(python3 -c 'import hashlib,hmac,sys; print(hmac.new(sys.argv[1].encode("utf-8"), b"gaming-dns-edge", hashlib.sha256).hexdigest())' "${api_secret}")"
+      python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+        --mode nginx-doh-conf \
+        --doh-domain "${doh_domain}" \
+        --doh-cert "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" \
+        --doh-key "/etc/letsencrypt/live/${doh_domain}/privkey.pem" \
+        --doh-listen-port "${doh_listen_port}" \
+        --foreign-api-upstream "https://${foreign_ip}:8787" \
+        --edge-key "${edge_key}" \
+        --output /etc/nginx/sites-available/gaming-dns-doh.conf
+      chown root:root /etc/nginx/sites-available/gaming-dns-doh.conf
+      chmod 0600 /etc/nginx/sites-available/gaming-dns-doh.conf
+      ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
+      rm -f /etc/nginx/sites-enabled/default
+      cat > /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh <<'EOF'
 #!/usr/bin/env bash
 set -e
-mkdir -p /etc/dnsdist/certs
-cp -L "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" /etc/dnsdist/certs/fullchain.pem
-cp -L "/etc/letsencrypt/live/${doh_domain}/privkey.pem" /etc/dnsdist/certs/privkey.pem
-if getent group _dnsdist >/dev/null 2>&1; then
-  chown root:_dnsdist /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
-elif getent group dnsdist >/dev/null 2>&1; then
-  chown root:dnsdist /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
-fi
-chmod 0640 /etc/dnsdist/certs/fullchain.pem /etc/dnsdist/certs/privkey.pem
-systemctl restart dnsdist 2>/dev/null || true
+systemctl reload nginx 2>/dev/null || true
 EOF
       chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
       if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
@@ -598,7 +612,7 @@ EOF
       die_code "E_DNSDIST_CHECK" "dnsdist config check failed: ${chk_out}" "Inspect /etc/dnsdist/dnsdist.conf and fix the reported error."
     fi
   fi
-  # Stop dnsdist first and restart unbound before dnsdist so port 53 never collides.
+  # Stop dnsdist first so port 53 and any legacy native :443 listener are freed before restarting unbound & nginx.
   systemctl stop dnsdist 2>/dev/null || true
   systemctl enable --now unbound
   systemctl restart unbound
@@ -607,7 +621,14 @@ EOF
   systemctl restart dnsdist
   verify_service_active "dnsdist"
   if [[ "${doh_enabled}" -eq 1 ]]; then
-    echo "  -> Native DoH active on :443: https://${doh_domain}/dq/<token> and https://${doh_domain}/dns-query"
+    local nginx_chk=""
+    if ! nginx_chk="$(nginx -t 2>&1)"; then
+      die_code "E_NGINX_TEST" "Nginx DoH/Edge config check failed: ${nginx_chk}" "Inspect /etc/nginx/sites-available/gaming-dns-doh.conf and run 'nginx -t'."
+    fi
+    systemctl enable --now nginx
+    systemctl restart nginx
+    verify_service_active "nginx"
+    echo "  -> Iran Edge :443 active for DoH (https://${doh_domain}/dq/<token>, https://${doh_domain}/dns-query) & API (/api/dns/)"
   fi
 
   echo "[4/7] Configuring ipset 'dns_users' (TTL 24h) & atomic DROP firewall chains..."
@@ -808,9 +829,28 @@ PYEOF
     log_event "INFO" "IRAN_OK" "Iran DNS setup verified cleanly (upstream=${upstream_mode})."
   fi
 
+  if [[ "${doh_enabled}" -eq 1 ]]; then
+    python3 - "${doh_domain}" <<'PYEOF'
+import http.client, ssl, sys
+dom = sys.argv[1]
+ctx = ssl._create_unverified_context()
+conn = http.client.HTTPSConnection("127.0.0.1", 443, timeout=5, context=ctx)
+try:
+    conn.request("GET", "/dns-query", headers={"Host": dom, "Accept": "application/dns-message"})
+    resp = conn.getresponse()
+    resp.read()
+    if resp.status not in (200, 400, 403, 405, 501):
+        print(f"ERROR: Local Nginx->dnsdist DoH check returned unexpected HTTP {resp.status}", file=sys.stderr)
+        sys.exit(1)
+    print(f"VERIFIED DoH Edge: https://127.0.0.1/dns-query (Host: {dom}) -> HTTP {resp.status} (auth active)")
+finally:
+    conn.close()
+PYEOF
+  fi
+
   if [[ "${interactive}" -eq 1 ]]; then
     local setup_tok
-    setup_tok="$(make_setup_token "https://${iran_ip}:${listen_port}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
+    setup_tok="$(make_setup_token "https://${iran_ip}:${listen_port}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}" "${doh_domain}")"
     echo ""
     echo "============================================================"
     echo "  Iran DNS ready. Run next:"
@@ -856,7 +896,7 @@ setup_foreign() {
   local token="${2:-}"
   local interactive=1
 
-  local iran_url="" api_secret="" tls_fp="" iran_ip="" foreign_ip="" sni_ip=""
+  local iran_url="" api_secret="" tls_fp="" iran_ip="" foreign_ip="" sni_ip="" doh_domain=""
   if [[ -n "${token}" ]]; then
     interactive=0
     local parsed
@@ -869,6 +909,13 @@ setup_foreign() {
     iran_ip="$(echo "${parsed}" | sed -n '4p')"
     foreign_ip="$(echo "${parsed}" | sed -n '5p')"
     sni_ip="$(echo "${parsed}" | sed -n '6p')"
+    doh_domain="$(echo "${parsed}" | sed -n '7p' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')"
+    if [[ -n "${doh_domain}" ]]; then
+      if ! python3 -c "import re,sys; sys.exit(0 if re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', sys.argv[1]) else 1)" "${doh_domain}"; then
+        echo "  [!] Invalid DoH/Edge domain in token; ignoring." >&2
+        doh_domain=""
+      fi
+    fi
   fi
 
   local detected_ip=""
@@ -877,6 +924,14 @@ setup_foreign() {
     foreign_ip="$(prompt_ipv4 "Foreign 3X-UI server IP" "${foreign_ip:-${detected_ip}}")"
     iran_ip="$(prompt_ipv4 "Iran DNS server IP" "${iran_ip}")"
     sni_ip="$(prompt_ipv4 "Destination SNI proxy IP" "${sni_ip}")"
+    read -r -p "Optional Iran DoH/Edge domain pointing to ${iran_ip} (leave blank to skip): " doh_domain </dev/tty
+    doh_domain="$(echo "${doh_domain}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')"
+    if [[ -n "${doh_domain}" ]]; then
+      if ! python3 -c "import re,sys; sys.exit(0 if re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', sys.argv[1]) else 1)" "${doh_domain}"; then
+        echo "  [!] Invalid domain format; skipping Iran Edge domain." >&2
+        doh_domain=""
+      fi
+    fi
     iran_url="https://${iran_ip}:9853"
     api_secret="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
     while [[ -z "${tls_fp}" ]]; do
@@ -933,12 +988,41 @@ PYEOF
   local listen_host="127.0.0.1"
   local listen_port="8787"
   local api_port_html=""
+  local api_base_url_html=""
+  local trusted_proxy_ips="127.0.0.1,::1"
   local use_nginx=0
 
-  if systemctl is-active --quiet nginx 2>/dev/null; then
-    if [[ -z "${ssl_cert}" ]]; then
-      use_nginx=1
-    elif python3 - <<'PYEOF'
+  if [[ -n "${doh_domain}" ]]; then
+    # Iran Edge :443 terminates public TLS and proxies /api/dns/ to this server with X-Gaming-Edge-Key.
+    use_nginx=0
+    listen_host="0.0.0.0"
+    api_port_html=""
+    api_base_url_html="https://${doh_domain}"
+    trusted_proxy_ips="127.0.0.1,::1,${iran_ip}"
+    if [[ -z "${ssl_cert}" || -z "${ssl_key}" ]]; then
+      echo "  -> No TLS cert in x-ui.db; generating self-signed TLS cert for Iran Edge upstream :${listen_port}..."
+      install_pkg openssl
+      mkdir -p /etc/gaming-dns-foreign
+      openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+        -keyout /etc/gaming-dns-foreign/api.key \
+        -out /etc/gaming-dns-foreign/api.crt \
+        -subj "/CN=gaming-dns-foreign" \
+        -addext "subjectAltName=IP:${foreign_ip},IP:127.0.0.1" >/dev/null 2>&1
+      chmod 0600 /etc/gaming-dns-foreign/api.key
+      chmod 0644 /etc/gaming-dns-foreign/api.crt
+      ssl_cert="/etc/gaming-dns-foreign/api.crt"
+      ssl_key="/etc/gaming-dns-foreign/api.key"
+    else
+      echo "  -> Iran Edge (${doh_domain}) active; enabling HTTPS upstream on :${listen_port} with verified X-Gaming-Edge-Key."
+    fi
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+      ufw allow "${listen_port}/tcp" >/dev/null 2>&1 || true
+    fi
+  else
+    if systemctl is-active --quiet nginx 2>/dev/null; then
+      if [[ -z "${ssl_cert}" ]]; then
+        use_nginx=1
+      elif python3 - <<'PYEOF'
 import re, subprocess, sys
 out = subprocess.run(["nginx", "-T"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
 has_http = bool(re.search(r"^\s*http\s*\{", out, re.M))
@@ -946,23 +1030,24 @@ has_sub = bool(re.search(r"(?:location\s+[^\{]*sub|proxy_pass\s+[^\s;]*sub)", ou
 has_http_443 = bool(has_http and re.search(r"listen\s+[^;]*\b443\b[^;]*ssl", out, re.I))
 sys.exit(0 if (has_sub or has_http_443) else 1)
 PYEOF
-    then
-      use_nginx=1
+      then
+        use_nginx=1
+      fi
     fi
-  fi
 
-  if [[ "${use_nginx}" -eq 1 ]]; then
-    listen_host="127.0.0.1"
-    api_port_html=""
-  elif [[ -n "${ssl_cert}" && -n "${ssl_key}" ]]; then
-    listen_host="0.0.0.0"
-    api_port_html="${listen_port}"
-    echo "  -> Direct 3X-UI TLS detected (${ssl_cert}); enabling HTTPS API on port ${listen_port}."
-    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
-      ufw allow "${listen_port}/tcp" >/dev/null 2>&1 || true
+    if [[ "${use_nginx}" -eq 1 ]]; then
+      listen_host="127.0.0.1"
+      api_port_html=""
+    elif [[ -n "${ssl_cert}" && -n "${ssl_key}" ]]; then
+      listen_host="0.0.0.0"
+      api_port_html="${listen_port}"
+      echo "  -> Direct 3X-UI TLS detected (${ssl_cert}); enabling HTTPS API on port ${listen_port}."
+      if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+        ufw allow "${listen_port}/tcp" >/dev/null 2>&1 || true
+      fi
+    else
+      echo "  -> No Nginx or TLS cert found in x-ui.db; binding 127.0.0.1:${listen_port}."
     fi
-  else
-    echo "  -> No Nginx or TLS cert found in x-ui.db; binding 127.0.0.1:${listen_port}."
   fi
 
   echo "[2/6] Backing up & deploying template to ${VELORA_HTML}..."
@@ -981,6 +1066,7 @@ PYEOF
     --mode enable-html \
     --input "${repo_dir}/index.html" \
     --api-port "${api_port_html}" \
+    --api-base-url "${api_base_url_html}" \
     --output "${VELORA_HTML}"
   chmod 0644 "${VELORA_HTML}"
   local html_ver
@@ -1006,13 +1092,15 @@ PYEOF
 
   local trust_proxy_headers="false"
   local cors_allow_origin=""
-  if [[ "${listen_host}" == "127.0.0.1" ]]; then
+  if [[ "${listen_host}" == "127.0.0.1" || -n "${doh_domain}" ]]; then
     trust_proxy_headers="true"
-  else
-    cors_allow_origin="$(python3 - "${xui_db}" "${foreign_ip}" <<'PYEOF'
+  fi
+  if [[ "${listen_host}" != "127.0.0.1" ]]; then
+    cors_allow_origin="$(python3 - "${xui_db}" "${foreign_ip}" "${doh_domain}" <<'PYEOF'
 import sqlite3, sys, urllib.parse
 from pathlib import Path
 foreign_ip = sys.argv[2].strip()
+doh_dom = sys.argv[3].strip().lower()
 origins: list[str] = []
 def add(o: str) -> None:
     o = o.strip().rstrip("/")
@@ -1038,6 +1126,10 @@ try:
             add(f"https://{sub_dom}:{sub_port}")
     if web_dom and "/" not in web_dom:
         add(f"https://{web_dom}")
+    if doh_dom and "/" not in doh_dom:
+        add(f"https://{doh_dom}")
+        if sub_port.isdigit():
+            add(f"https://{doh_dom}:{sub_port}")
     if foreign_ip and sub_port.isdigit():
         add(f"https://{foreign_ip}:{sub_port}")
 finally:
@@ -1058,9 +1150,10 @@ IRAN_TLS_FINGERPRINT=${tls_fp}
 API_SECRET=${api_secret}
 DNS_PRIMARY_IP=${iran_ip}
 DNS_SECONDARY_IP=
+DOH_EDGE_DOMAIN=${doh_domain}
 MAX_IPS_PER_SUB=2
 TRUST_PROXY_HEADERS=${trust_proxy_headers}
-TRUSTED_PROXY_IPS=127.0.0.1,::1
+TRUSTED_PROXY_IPS=${trusted_proxy_ips}
 TRUST_CLOUDFLARE_HEADERS=false
 KNOWN_VPN_IPS=${sni_ip}
 SERVER_PUBLIC_IP=${foreign_ip}
@@ -1125,7 +1218,7 @@ PYEOF
   echo "[6/6] Foreign 3X-UI setup complete!"
   if [[ "${interactive}" -eq 1 ]]; then
     local setup_tok
-    setup_tok="$(make_setup_token "${iran_url}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}")"
+    setup_tok="$(make_setup_token "${iran_url}" "${api_secret}" "${tls_fp}" "${iran_ip}" "${foreign_ip}" "${sni_ip}" "${doh_domain}")"
     echo ""
     echo "============================================================"
     echo "  Foreign 3X-UI ready. Run next:"
@@ -1396,16 +1489,23 @@ enable_service() {
   fi
 
   if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    local doh_edge_dom=""
+    doh_edge_dom="$(grep -E '^DOH_EDGE_DOMAIN=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- || true)"
     local ssl_cert_val=""
-    ssl_cert_val="$(grep -E '^SSL_CERT_FILE=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
+    ssl_cert_val="$(grep -E '^SSL_CERT_FILE=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- || true)"
     local api_port_html=""
-    if [[ -n "${ssl_cert_val}" ]] && grep -q '^LISTEN_HOST=0.0.0.0' /etc/gaming-dns-foreign/config.env; then
-      api_port_html="$(grep -E '^LISTEN_PORT=' /etc/gaming-dns-foreign/config.env | cut -d= -f2-)"
+    local api_base_url_html=""
+    if [[ -n "${doh_edge_dom}" ]]; then
+      api_base_url_html="https://${doh_edge_dom}"
+      api_port_html=""
+    elif [[ -n "${ssl_cert_val}" ]] && grep -q '^LISTEN_HOST=0.0.0.0' /etc/gaming-dns-foreign/config.env; then
+      api_port_html="$(grep -E '^LISTEN_PORT=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- || true)"
     fi
     python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
       --mode enable-html \
       --input "${repo_dir}/index.html" \
       --api-port "${api_port_html}" \
+      --api-base-url "${api_base_url_html}" \
       --output "${VELORA_HTML}"
     chmod 0644 "${VELORA_HTML}"
     local html_ver

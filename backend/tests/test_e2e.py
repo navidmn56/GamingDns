@@ -1099,6 +1099,120 @@ def run_tests() -> None:
             assert "5.120.10.3" not in iran_srv.store.ipset.dry_run_ips
             assert f'["{new_tok}"]' not in dns_state_lua.read_text(encoding="utf-8")
 
+            # 12. Iran Edge Nginx :443 renderer, HTML apiBaseUrl, remote edge key auth, and redaction
+            test_edge_key = foreign_dns_api.compute_edge_key(secret)
+            edge_conf = render_dns_configs.render_nginx_doh_conf(
+                doh_domain="dns.example.net",
+                cert_file="/etc/letsencrypt/live/dns.example.net/fullchain.pem",
+                key_file="/etc/letsencrypt/live/dns.example.net/privkey.pem",
+                doh_listen_port=8053,
+                foreign_api_upstream="https://203.0.113.10:8787",
+                edge_key=test_edge_key,
+            )
+            assert "location /api/dns/ {" in edge_conf, edge_conf
+            assert "proxy_pass https://203.0.113.10:8787/api/dns/;" in edge_conf, edge_conf
+            assert "proxy_set_header X-Real-IP $remote_addr;" in edge_conf, edge_conf
+            assert f'proxy_set_header X-Gaming-Edge-Key "{test_edge_key}";' in edge_conf, edge_conf
+            assert 'proxy_set_header CF-Connecting-IP "";' in edge_conf, edge_conf
+            assert "proxy_ssl_server_name off;" in edge_conf, edge_conf
+            assert "client_max_body_size 16k;" in edge_conf, edge_conf
+            assert "location /dq/ {" in edge_conf and "location = /dns-query {" in edge_conf, edge_conf
+            assert "return 444;" in edge_conf, edge_conf
+            assert "\r" not in edge_conf, "CRLF detected in nginx edge config"
+
+            for bad_up, bad_key in (
+                ("https://203.0.113.10:8787; evil", test_edge_key),
+                ("https://203.0.113.10:8787", ""),
+                ("https://203.0.113.10:8787", "not-a-hex-key"),
+            ):
+                try:
+                    render_dns_configs.render_nginx_doh_conf(
+                        doh_domain="dns.example.net",
+                        cert_file="/c.pem",
+                        key_file="/k.pem",
+                        foreign_api_upstream=bad_up,
+                        edge_key=bad_key,
+                    )
+                    raise AssertionError(f"Expected ValueError for {(bad_up, bad_key)}")
+                except ValueError:
+                    pass
+
+            html_src = Path(REPO_ROOT / "index.html").read_text(encoding="utf-8")
+            html_edge = render_dns_configs.transform_sub_html(
+                html_src,
+                enable=True,
+                api_port="",
+                api_base_url="https://dns.example.net/",
+            )
+            assert "apiBaseUrl: 'https://dns.example.net'" in html_edge
+            assert "apiPort: ''" in html_edge
+            assert "enabled: true" in html_edge
+            try:
+                render_dns_configs.transform_sub_html(
+                    html_src,
+                    enable=True,
+                    api_port="",
+                    api_base_url="https://dns.example.net';alert(1)//",
+                )
+                raise AssertionError("Expected ValueError for malformed api_base_url")
+            except ValueError:
+                pass
+
+            # Verify remote Iran Edge proxy header trust requires valid X-Gaming-Edge-Key
+            import http.client as _hc
+            orig_f_cfg = foreign_srv.cfg
+            iran_edge_ip = "5.120.99.10"
+            foreign_srv.cfg = foreign_dns_api.ForeignConfig(
+                **{
+                    **orig_f_cfg.__dict__,
+                    "trust_proxy_headers": True,
+                    "trusted_proxy_ips": frozenset({"127.0.0.1", "::1", iran_edge_ip}),
+                    "known_vpn_ips": frozenset(set(orig_f_cfg.known_vpn_ips) | {iran_edge_ip}),
+                }
+            )
+            try:
+                def _call_extract(peer_ip: str, hdrs: dict[str, str]) -> dict:
+                    h = object.__new__(foreign_dns_api.ForeignAPIHandler)
+                    h.server = foreign_srv
+                    h.client_address = (peer_ip, 54321)
+                    msg = _hc.HTTPMessage()
+                    for k, v in hdrs.items():
+                        msg[k] = v
+                    h.headers = msg
+                    return h._extract_client_ip_info()
+
+                ok_edge = _call_extract(
+                    iran_edge_ip,
+                    {"X-Real-IP": "5.120.44.10", "X-Gaming-Edge-Key": test_edge_key},
+                )
+                assert ok_edge["detected_ip"] == "5.120.44.10", ok_edge
+                assert ok_edge["ip_source"] == "iran_edge_verified", ok_edge
+                assert ok_edge["is_vpn_warning"] is False, ok_edge
+
+                no_key = _call_extract(iran_edge_ip, {"X-Real-IP": "5.120.44.10"})
+                assert no_key["detected_ip"] == iran_edge_ip, no_key
+                assert no_key["ip_source"] == "direct", no_key
+                assert no_key["is_vpn_warning"] is True, no_key
+
+                wrong_key = _call_extract(
+                    iran_edge_ip,
+                    {"X-Real-IP": "5.120.44.10", "X-Gaming-Edge-Key": "0" * 64},
+                )
+                assert wrong_key["detected_ip"] == iran_edge_ip, wrong_key
+                assert wrong_key["ip_source"] == "direct", wrong_key
+                assert wrong_key["is_vpn_warning"] is True, wrong_key
+
+                ssrf_edge = _call_extract(
+                    iran_edge_ip,
+                    {"X-Real-IP": "127.0.0.1", "X-Gaming-Edge-Key": test_edge_key},
+                )
+                assert ssrf_edge["detected_ip"] == "", ssrf_edge
+            finally:
+                foreign_srv.cfg = orig_f_cfg
+
+            redacted_nginx = diagnostics.redact_secrets(f'proxy_set_header X-Gaming-Edge-Key "{test_edge_key}";')
+            assert test_edge_key not in redacted_nginx and "<REDACTED>" in redacted_nginx, redacted_nginx
+
             print("ALL E2E TESTS PASSED")
         finally:
             dns_stop.set()
