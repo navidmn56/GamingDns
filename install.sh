@@ -9,6 +9,22 @@ BACKUP_DIR="/var/backups/gaming-dns"
 LOG_DIR="/var/log/gaming-dns"
 SETUP_LOG="${LOG_DIR}/setup.log"
 XUI_DB_DEFAULT="/etc/x-ui/x-ui.db"
+UNINSTALLING=0
+
+# ANSI color palette (auto-disabled when stdout is not a TTY or NO_COLOR is set)
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  C_RESET=$'\033[0m'
+  C_BOLD=$'\033[1m'
+  C_DIM=$'\033[2m'
+  C_CYAN=$'\033[36m'
+  C_BCYAN=$'\033[96m'
+  C_GREEN=$'\033[32m'
+  C_YELLOW=$'\033[33m'
+  C_RED=$'\033[31m'
+  C_MAGENTA=$'\033[35m'
+else
+  C_RESET="" C_BOLD="" C_DIM="" C_CYAN="" C_BCYAN="" C_GREEN="" C_YELLOW="" C_RED="" C_MAGENTA=""
+fi
 
 redact_text() {
   sed -E \
@@ -17,6 +33,9 @@ redact_text() {
 }
 
 log_event() {
+  if [[ "${UNINSTALLING}" -eq 1 ]]; then
+    return 0
+  fi
   local level="$1"
   local code="$2"
   shift 2
@@ -310,9 +329,13 @@ iptables -X GAMING_DNS_API 2>/dev/null || true
 if command -v netfilter-persistent >/dev/null 2>&1; then
   netfilter-persistent save 2>/dev/null || true
 fi
+if command -v ipset >/dev/null 2>&1 && [[ -d /etc/iptables ]]; then
+  ipset save > /etc/iptables/ipsets 2>/dev/null || true
+fi
 
 systemctl stop dnsdist 2>/dev/null || true
 rm -f /etc/unbound/unbound.conf.d/gaming-dns.conf
+rm -f /etc/systemd/resolved.conf.d/99-gaming-dns.conf
 systemctl restart unbound 2>/dev/null || true
 sleep 1
 if [[ -f /var/backups/gaming-dns/dnsdist.conf.orig ]]; then
@@ -342,6 +365,7 @@ if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
   systemctl reload nginx 2>/dev/null || true
 fi
 rm -rf /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent /var/lib/gaming-dns-canary
+rm -rf /var/backups/gaming-dns /var/log/gaming-dns /opt/gaming-dns-src
 EOF
   chmod 0700 /opt/gaming-dns-agent/self-uninstall.sh
 }
@@ -941,8 +965,11 @@ PYEOF
 
   echo "[2/6] Backing up & deploying template to ${VELORA_HTML}..."
   mkdir -p "${VELORA_DIR}" "${BACKUP_DIR}"
-  if [[ -f "${VELORA_HTML}" ]] && ! grep -q "GAMING_DNS_CONFIG" "${VELORA_HTML}"; then
+  if [[ -f "${VELORA_HTML}" ]] && ! grep -q "GAMING_DNS_CONFIG" "${VELORA_HTML}" && [[ ! -f "${BACKUP_DIR}/velora_index.orig.html" ]]; then
     cp -a "${VELORA_HTML}" "${BACKUP_DIR}/velora_index.orig.html"
+    echo "1" > "${BACKUP_DIR}/velora_had_orig"
+  elif [[ ! -f "${BACKUP_DIR}/velora_index.orig.html" && ! -f "${BACKUP_DIR}/velora_had_orig" ]]; then
+    echo "0" > "${BACKUP_DIR}/velora_had_orig"
   fi
   python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
     --mode disable-html \
@@ -1385,18 +1412,21 @@ PYEOF
 
 uninstall_service() {
   local both="${1:-0}"
-  if [[ "${both}" -eq 0 && -t 0 ]]; then
-    echo "1) Remove from this server only"
-    echo "2) Remove completely from both servers (Iran + foreign)"
-    read -r -p "Select [1]: " choice </dev/tty
+  UNINSTALLING=1
+  if [[ "${both}" -eq 0 && -t 0 && -f /etc/gaming-dns-foreign/config.env ]]; then
+    echo ""
+    echo "${C_BOLD}Uninstall Scope:${C_RESET}"
+    echo "  1) Remove from THIS server only (Foreign 3X-UI)"
+    echo "  2) Remove from BOTH servers (Foreign + Remote Iran)"
+    read -r -p "  Select [1]: " choice </dev/tty
     [[ "${choice}" == "2" ]] && both=1
   fi
 
   if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
     if [[ "${both}" -eq 1 ]]; then
-      echo "[*] Requesting remote self-uninstall on Iran server..."
+      echo "${C_CYAN}[*]${C_RESET} Requesting remote self-uninstall on Iran server..."
       remote_iran_admin_call "/v1/admin/self-uninstall" '{"confirm": "UNINSTALL_GAMING_DNS"}' || \
-        echo "  [!] Could not reach Iran Agent remotely; run 'sudo bash install.sh --uninstall' on Iran server."
+        echo "  ${C_YELLOW}[!]${C_RESET} Could not reach Iran Agent remotely; run 'sudo bash install.sh --uninstall' on Iran server."
       sleep 2
     fi
 
@@ -1405,29 +1435,51 @@ uninstall_service() {
     rm -f /etc/systemd/system/gaming-dns-foreign.service
     systemctl daemon-reload 2>/dev/null || true
 
+    # Automatic sub template handling (zero prompt):
+    # - If user had a custom sub template before install -> restore exact original.
+    # - If user did NOT have a sub template -> delete our deployed index.html so 3X-UI returns to default.
     if [[ -f "${BACKUP_DIR}/velora_index.orig.html" ]]; then
+      mkdir -p "${VELORA_DIR}"
       cp -a "${BACKUP_DIR}/velora_index.orig.html" "${VELORA_HTML}"
-    elif [[ -f "${BACKUP_DIR}/velora_index.nodns.html" ]]; then
-      cp -a "${BACKUP_DIR}/velora_index.nodns.html" "${VELORA_HTML}"
+      chmod 0644 "${VELORA_HTML}" 2>/dev/null || true
+      touch "${VELORA_HTML}" 2>/dev/null || true
+      echo "  ${C_GREEN}[+]${C_RESET} Restored your previous subscription template: ${VELORA_HTML}"
+    elif [[ -f "${VELORA_HTML}" ]] && (grep -q "GAMING_DNS_CONFIG" "${VELORA_HTML}" || [[ "$(cat "${BACKUP_DIR}/velora_had_orig" 2>/dev/null || true)" == "0" ]]); then
+      rm -f "${VELORA_HTML}"
+      rmdir "${VELORA_DIR}" 2>/dev/null || true
+      echo "  ${C_GREEN}[+]${C_RESET} Removed GamingDns index.html (3X-UI reverted to its default subscription page)."
     fi
-    touch "${VELORA_HTML}" 2>/dev/null || true
 
     rm -rf /opt/gaming-dns-foreign /etc/gaming-dns-foreign /etc/nginx/snippets/gaming-dns-api.conf
-    echo "[+] Foreign Gaming DNS components removed (x-ui.db untouched, normal sub template preserved)."
+    if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+      systemctl reload nginx 2>/dev/null || true
+    fi
+    echo "${C_GREEN}[+]${C_RESET} Foreign Gaming DNS removed completely (x-ui.db untouched)."
+  elif [[ -f "${VELORA_HTML}" ]] && grep -q "GAMING_DNS_CONFIG" "${VELORA_HTML}"; then
+    # Handle leftover GamingDns template even if config.env was already removed.
+    if [[ -f "${BACKUP_DIR}/velora_index.orig.html" ]]; then
+      cp -a "${BACKUP_DIR}/velora_index.orig.html" "${VELORA_HTML}"
+      chmod 0644 "${VELORA_HTML}" 2>/dev/null || true
+      echo "  ${C_GREEN}[+]${C_RESET} Restored your previous subscription template: ${VELORA_HTML}"
+    else
+      rm -f "${VELORA_HTML}"
+      rmdir "${VELORA_DIR}" 2>/dev/null || true
+      echo "  ${C_GREEN}[+]${C_RESET} Removed leftover GamingDns index.html."
+    fi
   fi
 
-  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
-    if [[ "${both}" -eq 1 ]]; then
+  if [[ -f /etc/gaming-dns-agent/config.env || -x /opt/gaming-dns-agent/self-uninstall.sh ]]; then
+    if [[ "${both}" -eq 1 && -f /etc/gaming-dns-agent/config.env ]]; then
       local foreign_ip=""
       foreign_ip="$(grep -E '^ALLOWED_FOREIGN_IPS=' /etc/gaming-dns-agent/config.env | cut -d= -f2- | cut -d, -f1)"
       if [[ -n "${foreign_ip}" ]]; then
-        echo "  [i] Note: On Foreign server (${foreign_ip}), run: bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --uninstall"
+        echo "  ${C_CYAN}[i]${C_RESET} Note: On Foreign server (${foreign_ip}), run: bash <(curl -fsSL https://raw.githubusercontent.com/navidmn56/GamingDns/main/install.sh) --uninstall"
       fi
     fi
     if [[ -x /opt/gaming-dns-agent/self-uninstall.sh ]]; then
       bash /opt/gaming-dns-agent/self-uninstall.sh
     fi
-    echo "[+] Iran Gaming DNS components removed cleanly."
+    echo "${C_GREEN}[+]${C_RESET} Iran Gaming DNS removed completely (ports, firewall, certs, logs & source wiped)."
   fi
 
   if [[ -f /etc/gaming-dns-sni/config.env ]]; then
@@ -1449,20 +1501,136 @@ uninstall_service() {
     if command -v netfilter-persistent >/dev/null 2>&1; then
       netfilter-persistent save 2>/dev/null || true
     fi
+    if command -v ipset >/dev/null 2>&1 && [[ -d /etc/iptables ]]; then
+      ipset save > /etc/iptables/ipsets 2>/dev/null || true
+    fi
     if [[ -f "${BACKUP_DIR}/nginx.conf.orig" ]]; then
       cp -a "${BACKUP_DIR}/nginx.conf.orig" /etc/nginx/nginx.conf
       if nginx -t >/dev/null 2>&1; then
         systemctl restart nginx || true
       else
-        log_event "WARN" "E_NGINX_TEST" "Restored nginx.conf.orig failed nginx -t; nginx not restarted."
-        echo "  [!] Warning [E_NGINX_TEST]: restored nginx.conf.orig failed nginx -t; run 'nginx -t' to inspect."
+        echo "  ${C_YELLOW}[!]${C_RESET} Restored nginx.conf.orig failed nginx -t; nginx not restarted."
       fi
     fi
+    rm -f /etc/nginx/sni-domains.map
     rm -rf /opt/gaming-dns-sni /etc/gaming-dns-sni /var/lib/gaming-dns-sni /etc/logrotate.d/gaming-dns-sni
-    echo "[+] SNI Proxy usage meter removed cleanly."
+    echo "${C_GREEN}[+]${C_RESET} SNI Proxy & usage meter removed completely."
   fi
 
-  rm -rf "${BACKUP_DIR}"
+  # Final spotless wipe of all GamingDns backups, logs, and synced source cache
+  rm -rf "${BACKUP_DIR}" "${LOG_DIR}" "${SRC_DIR}"
+  echo "${C_GREEN}${C_BOLD}✔ Uninstall complete — server cleaned.${C_RESET}"
+}
+
+run_3server_test() {
+  local repo_dir="${1:-}"
+  local def_iran="" def_foreign="" def_sni="" def_doh=""
+  local detected_ip=""
+  detected_ip="$(detect_public_ip || true)"
+
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    def_iran="${detected_ip}"
+    def_sni="$(grep -E '^SNI_PROXY_IP=' /etc/gaming-dns-agent/config.env | cut -d= -f2- || true)"
+    def_doh="$(grep -E '^DOH_DOMAIN=' /etc/gaming-dns-agent/config.env | cut -d= -f2- || true)"
+    def_foreign="$(grep -E '^ALLOWED_FOREIGN_IPS=' /etc/gaming-dns-agent/config.env | cut -d= -f2- | cut -d, -f1 || true)"
+  fi
+  if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    def_iran="${def_iran:-$(grep -E '^DNS_PRIMARY_IP=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- || true)}"
+    def_foreign="${def_foreign:-$(grep -E '^SERVER_PUBLIC_IP=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- || true)}"
+    def_sni="${def_sni:-$(grep -E '^KNOWN_VPN_IPS=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- | cut -d, -f1 || true)}"
+  fi
+  if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    def_sni="${def_sni:-${detected_ip}}"
+    local sni_iran_url=""
+    sni_iran_url="$(grep -E '^IRAN_AGENT_URL=' /etc/gaming-dns-sni/config.env | cut -d= -f2- || true)"
+    if [[ -z "${def_iran}" && -n "${sni_iran_url}" ]]; then
+      def_iran="$(python3 -c "import sys,urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).hostname or '')" "${sni_iran_url}" 2>/dev/null || true)"
+    fi
+  fi
+
+  echo ""
+  echo "${C_BCYAN}${C_BOLD}── Full 3-Server Connection, Port, Ping & Metering Test ──${C_RESET}"
+  local iran_ip foreign_ip sni_ip doh_domain
+  iran_ip="$(prompt_ipv4 "  Iran DNS server IP" "${def_iran}")"
+  foreign_ip="$(prompt_ipv4 "  Foreign 3X-UI server IP" "${def_foreign}")"
+  sni_ip="$(prompt_ipv4 "  Destination SNI Proxy IP" "${def_sni}")"
+  read -r -p "  DoH domain (optional, Enter to skip) [${def_doh}]: " doh_domain </dev/tty
+  doh_domain="$(echo "${doh_domain:-${def_doh}}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')"
+
+  local diag_py=""
+  diag_py="$(find_diagnostics_py "${repo_dir}")" || die_code "E_DIAG_MISSING" "diagnostics.py not found." "Re-run installer with internet access."
+  echo ""
+  python3 "${diag_py}" \
+    --mode test-3server \
+    --iran-ip "${iran_ip}" \
+    --foreign-ip "${foreign_ip}" \
+    --sni-ip "${sni_ip}" \
+    --doh-domain "${doh_domain}" || true
+}
+
+print_banner() {
+  local repo_dir="${1:-}"
+  local rev="main"
+  if [[ -d "${repo_dir}/.git" ]] && command -v git >/dev/null 2>&1; then
+    rev="$(git -C "${repo_dir}" rev-parse --short HEAD 2>/dev/null || echo "main")"
+  fi
+
+  local roles=()
+  local running=0 total=0
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    roles+=("Iran DNS")
+    total=$((total + 1))
+    systemctl is-active --quiet gaming-dns-iran 2>/dev/null && running=$((running + 1))
+  fi
+  if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    roles+=("Foreign 3X-UI")
+    total=$((total + 1))
+    systemctl is-active --quiet gaming-dns-foreign 2>/dev/null && running=$((running + 1))
+  fi
+  if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    roles+=("SNI Proxy")
+    total=$((total + 1))
+    systemctl is-active --quiet gaming-dns-sni 2>/dev/null && running=$((running + 1))
+  fi
+
+  local role_txt="Not Installed"
+  local state_badge="${C_DIM}○ READY TO SETUP${C_RESET}"
+  if [[ "${#roles[@]}" -gt 0 ]]; then
+    local IFS=" + "
+    role_txt="${roles[*]}"
+    if [[ "${running}" -eq "${total}" ]]; then
+      state_badge="${C_GREEN}${C_BOLD}● RUNNING${C_RESET}"
+    elif [[ "${running}" -gt 0 ]]; then
+      state_badge="${C_YELLOW}${C_BOLD}◐ PARTIAL (${running}/${total})${C_RESET}"
+    else
+      state_badge="${C_YELLOW}${C_BOLD}⏸ PAUSED / STOPPED${C_RESET}"
+    fi
+  fi
+
+  local extra_info=""
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    local doh_d="" ip_cnt=""
+    doh_d="$(grep -E '^DOH_DOMAIN=' /etc/gaming-dns-agent/config.env | cut -d= -f2- || true)"
+    if command -v ipset >/dev/null 2>&1; then
+      ip_cnt="$(ipset list dns_users 2>/dev/null | awk '/Number of entries:/{print $4}' || true)"
+    fi
+    extra_info="  DoH: ${C_BCYAN}${doh_d:-off}${C_RESET}   |   Registered IPs: ${C_BOLD}${ip_cnt:-0}${C_RESET}"
+  fi
+
+  echo ""
+  echo "${C_BCYAN}╔══════════════════════════════════════════════════════════════════╗${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}   ${C_BOLD}${C_GREEN}██████╗  █████╗ ███╗   ███╗██╗███╗   ██╗ ██████╗${C_RESET}               ${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}██╔════╝ ██╔══██╗████╗ ████║██║████╗  ██║██╔════╝${C_RESET}  ${C_BOLD}${C_CYAN}┌──────────┐${C_RESET} ${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}██║  ███╗███████║██╔████╔██║██║██╔██╗ ██║██║  ███╗${C_RESET} ${C_BOLD}${C_CYAN}│   DNS    │${C_RESET} ${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}██║   ██║██╔══██║██║╚██╔╝██║██║██║╚██╗██║██║   ██║${C_RESET} ${C_BOLD}${C_CYAN}│ SNI :443 │${C_RESET} ${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}╚██████╔╝██║  ██║██║ ╚═╝ ██║██║██║ ╚████║╚██████╔╝${C_RESET} ${C_BOLD}${C_CYAN}└──────────┘${C_RESET} ${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}   ${C_DIM}Hybrid DoH • SNI Proxy :443 • 10 GB Quota • 3X-UI RO${C_RESET}  ${C_DIM}[${rev}]${C_RESET}  ${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}╠══════════════════════════════════════════════════════════════════╣${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  Role: ${C_BOLD}${role_txt}${C_RESET}   |   Status: ${state_badge}"
+  if [[ -n "${extra_info}" ]]; then
+    echo "${C_BCYAN}║${C_RESET}${extra_info}"
+  fi
+  echo "${C_BCYAN}╚══════════════════════════════════════════════════════════════════╝${C_RESET}"
 }
 
 show_status() {
@@ -1516,12 +1684,13 @@ main() {
       --setup-iran)    action="iran"; token="${2:-}"; shift 2 ;;
       --setup-foreign) action="foreign"; token="${2:-}"; shift 2 ;;
       --setup-sni)     action="sni"; token="${2:-}"; shift 2 ;;
-      --disable)       action="disable"; shift ;;
-      --enable)        action="enable"; shift ;;
-      --uninstall)     action="uninstall"; shift ;;
-      --both)          both=1; shift ;;
-      --status)        action="status"; shift ;;
-      --logs)          action="logs"; shift ;;
+      --disable)            action="disable"; shift ;;
+      --enable)             action="enable"; shift ;;
+      --uninstall)          action="uninstall"; shift ;;
+      --both)               both=1; shift ;;
+      --status)             action="status"; shift ;;
+      --logs)               action="logs"; shift ;;
+      --test|--test-3server) action="test"; shift ;;
       -h|--help)
         cat <<EOF
 Usage: sudo bash install.sh [option]
@@ -1529,11 +1698,12 @@ Usage: sudo bash install.sh [option]
   --setup-iran <TOKEN>      Configure Iran server from pairing token
   --setup-foreign <TOKEN>   Configure Foreign 3X-UI server from pairing token
   --setup-sni <TOKEN>       Configure SNI Proxy (:443 + 10GB meter)
-  --disable                 Temporarily disable Gaming DNS & restore normal sub page
-  --enable                  Re-enable Gaming DNS
-  --uninstall [--both]      Remove Gaming DNS (local or both servers; x-ui.db untouched)
+  --test | --test-3server   Run live 3-server connection, port, ping, games & metering test
   --status                  Services, ports, DNS health, 3X-UI read-only & recent errors
   --logs                    View redacted setup log & recent service journal entries
+  --disable                 Pause service temporarily (keep config & hide DNS card)
+  --enable                  Resume service & re-show DNS card
+  --uninstall [--both]      Complete uninstall & auto-restore/remove sub template
 EOF
         exit 0
         ;;
@@ -1542,31 +1712,38 @@ EOF
   done
 
   if [[ -z "${action}" ]]; then
-    echo "=========================================================="
-    echo "  GamingDns - 3X-UI (read-only) Setup & Management"
-    echo "=========================================================="
-    echo "  1) Iran DNS server          (run first)"
-    echo "  2) Foreign 3X-UI server     (read-only x-ui.db + latest UI)"
-    echo "  3) Destination SNI proxy    (Nginx :443 + 10 GB meter)"
-    echo "  4) Disable                  (restore normal sub page)"
-    echo "  5) Enable"
-    echo "  6) Uninstall"
-    echo "  7) Status & DNS health"
-    echo "  8) Logs & error details"
-    echo "  0) Exit"
-    echo "----------------------------------------------------------"
-    read -r -p "Select option: " opt </dev/tty
+    print_banner "${repo_dir}"
+    echo ""
+    echo "  ${C_BCYAN}${C_BOLD}Setup (Run in Order 1 → 2 → 3)${C_RESET}"
+    echo "    ${C_GREEN}1)${C_RESET} Setup Iran DNS Server            ${C_DIM}(DNS :53 + DoH :443 + Firewall)${C_RESET}"
+    echo "    ${C_GREEN}2)${C_RESET} Setup Foreign 3X-UI Server       ${C_DIM}(Read-Only x-ui.db + Sub Page UI)${C_RESET}"
+    echo "    ${C_GREEN}3)${C_RESET} Setup Destination SNI Proxy      ${C_DIM}(Nginx :443 + 10 GB Usage Meter)${C_RESET}"
+    echo ""
+    echo "  ${C_BCYAN}${C_BOLD}Diagnostics & Live Testing${C_RESET}"
+    echo "    ${C_CYAN}4)${C_RESET} Full 3-Server Test & Ping Check  ${C_DIM}(Test 3 IPs, Ports, Games & Metering)${C_RESET}"
+    echo "    ${C_CYAN}5)${C_RESET} Local Status & DNS Health        ${C_DIM}(Services, Ports, ipset & DB Check)${C_RESET}"
+    echo "    ${C_CYAN}6)${C_RESET} View Logs & Error Details        ${C_DIM}(Redacted Setup & Service Logs)${C_RESET}"
+    echo ""
+    echo "  ${C_BCYAN}${C_BOLD}Service Control & Removal${C_RESET}"
+    echo "    ${C_YELLOW}7)${C_RESET} Pause Service Temporarily        ${C_DIM}(Stop DNS & Hide Card — Keep Config)${C_RESET}"
+    echo "    ${C_YELLOW}8)${C_RESET} Resume Service                   ${C_DIM}(Restart Services & Show Card)${C_RESET}"
+    echo "    ${C_RED}9)${C_RESET} Complete Uninstall               ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
+    echo ""
+    echo "    ${C_DIM}0) Exit${C_RESET}"
+    echo "  ${C_DIM}────────────────────────────────────────────────────────────────${C_RESET}"
+    read -r -p "  ${C_BOLD}Select option:${C_RESET} " opt </dev/tty
     case "${opt}" in
       1) action="iran" ;;
       2) action="foreign" ;;
       3) action="sni" ;;
-      4) action="disable" ;;
-      5) action="enable" ;;
-      6) action="uninstall" ;;
-      7) action="status" ;;
-      8) action="logs" ;;
+      4) action="test" ;;
+      5) action="status" ;;
+      6) action="logs" ;;
+      7) action="disable" ;;
+      8) action="enable" ;;
+      9) action="uninstall" ;;
       0) exit 0 ;;
-      *) echo "Invalid option!"; exit 1 ;;
+      *) echo "${C_RED}Invalid option!${C_RESET}"; exit 1 ;;
     esac
   fi
 
@@ -1574,11 +1751,12 @@ EOF
     iran)      setup_iran "${repo_dir}" "${token}" ;;
     foreign)   setup_foreign "${repo_dir}" "${token}" ;;
     sni)       setup_sni "${repo_dir}" "${token}" ;;
+    test)      run_3server_test "${repo_dir}" ;;
+    status)    show_status "${repo_dir}" ;;
+    logs)      show_logs "${repo_dir}" ;;
     disable)   disable_service ;;
     enable)    enable_service "${repo_dir}" ;;
     uninstall) uninstall_service "${both}" ;;
-    status)    show_status "${repo_dir}" ;;
-    logs)      show_logs "${repo_dir}" ;;
   esac
 }
 

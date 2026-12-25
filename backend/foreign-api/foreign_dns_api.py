@@ -355,7 +355,13 @@ class IranAgentClient:
         self.tls_fingerprint = tls_fingerprint.lower().replace(":", "").strip()
         self.allow_insecure_tls = allow_insecure_tls
 
-    def _request(self, method: str, path_with_query: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _request(
+        self,
+        method: str,
+        path_with_query: str,
+        payload: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         body_bytes = b""
         headers: dict[str, str] = {}
         if payload is not None:
@@ -374,6 +380,7 @@ class IranAgentClient:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         base_path = parsed.path.rstrip("/")
         full_path = f"{base_path}{path_with_query}"
+        eff_timeout = self.timeout if timeout is None else timeout
 
         if parsed.scheme == "https":
             if not self.tls_fingerprint and not self.allow_insecure_tls:
@@ -381,10 +388,10 @@ class IranAgentClient:
             ctx = ssl._create_unverified_context()
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
             conn: http.client.HTTPConnection = http.client.HTTPSConnection(
-                host, port, timeout=self.timeout, context=ctx
+                host, port, timeout=eff_timeout, context=ctx
             )
         else:
-            conn = http.client.HTTPConnection(host, port, timeout=self.timeout)
+            conn = http.client.HTTPConnection(host, port, timeout=eff_timeout)
 
         try:
             conn.connect()
@@ -437,7 +444,7 @@ class IranAgentClient:
         return self._request("POST", "/v1/remove", {"sub_id": sub_id, "ip": ip})
 
     def test(self, sub_id: str, ip: str) -> dict[str, Any]:
-        return self._request("POST", "/v1/test", {"sub_id": sub_id, "ip": ip})
+        return self._request("POST", "/v1/test", {"sub_id": sub_id, "ip": ip}, timeout=max(self.timeout, 12.0))
 
     def revoke_batch(self, sub_ids: list[str]) -> dict[str, Any]:
         return self._request("POST", "/v1/revoke-batch", {"revoke_sub_ids": sub_ids})
@@ -851,23 +858,13 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
 
         trusted_proxies = self.server.cfg.trusted_proxy_ips
         peer_is_trusted_proxy = peer_norm in trusted_proxies
-        peer_is_cloudflare = bool(
-            self.server.cfg.trust_cloudflare_headers
-            and peer_addr is not None
-            and is_cloudflare_ip(peer_addr)
-        )
-        trust_cf_headers = bool(
-            self.server.cfg.trust_cloudflare_headers
-            and (peer_is_cloudflare or (self.server.cfg.trust_proxy_headers and peer_is_trusted_proxy))
-        )
+        peer_is_cloudflare = bool(peer_addr is not None and is_cloudflare_ip(peer_addr))
 
         candidate_raw = peer_norm
-        if peer_is_cloudflare:
-            cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
-            if cf_ip:
-                candidate_raw = cf_ip
-        elif self.server.cfg.trust_proxy_headers and peer_is_trusted_proxy:
-            cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip() if trust_cf_headers else ""
+        ip_source = "direct"
+        trust_cf_headers = False
+
+        if self.server.cfg.trust_proxy_headers and peer_is_trusted_proxy:
             real_ip = (self.headers.get("X-Real-IP") or "").strip()
             # Walk X-Forwarded-For right-to-left and pick the first untrusted hop (never the client-spoofable leftmost value).
             xff_picked = ""
@@ -879,29 +876,63 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                         continue
                     try:
                         hop_norm = normalize_ip_str(hop)
-                        hop_addr = ipaddress.ip_address(hop_norm)
                     except ValueError:
                         continue
                     if hop_norm in trusted_proxies:
                         continue
-                    if trust_cf_headers and is_cloudflare_ip(hop_addr):
-                        continue
                     xff_picked = hop_norm
                     break
-            for header_val in (cf_ip, real_ip, xff_picked):
-                if header_val:
-                    candidate_raw = header_val
-                    break
+
+            upstream_peer = real_ip or xff_picked
+            upstream_is_cf = False
+            if upstream_peer:
+                try:
+                    upstream_addr = ipaddress.ip_address(normalize_ip_str(upstream_peer))
+                    upstream_is_cf = is_cloudflare_ip(upstream_addr)
+                except ValueError:
+                    upstream_is_cf = False
+
+            # Only trust CF-* headers when the real TCP peer behind Nginx is an official Cloudflare edge IP,
+            # or when TRUST_CLOUDFLARE_HEADERS=true is explicitly enabled by the operator.
+            if upstream_is_cf or self.server.cfg.trust_cloudflare_headers:
+                trust_cf_headers = True
+                cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+                if cf_ip:
+                    candidate_raw = cf_ip
+                    ip_source = "cloudflare_verified"
+                elif real_ip:
+                    candidate_raw = real_ip
+                    ip_source = "proxy_real_ip"
+                elif xff_picked:
+                    candidate_raw = xff_picked
+                    ip_source = "proxy_xff"
+            elif real_ip:
+                candidate_raw = real_ip
+                ip_source = "proxy_real_ip"
+            elif xff_picked:
+                candidate_raw = xff_picked
+                ip_source = "proxy_xff"
+        elif peer_is_cloudflare:
+            # Direct TLS :8787 behind Cloudflare: peer socket itself belongs to official Cloudflare CIDRs.
+            trust_cf_headers = True
+            cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+            if cf_ip:
+                candidate_raw = cf_ip
+                ip_source = "cloudflare_verified"
 
         detected_ip = ""
         ipv6_client = False
+        is_cf_edge_ip = False
         rate_key = peer_norm or "unknown"
 
         try:
             norm = normalize_ip_str(candidate_raw)
             rate_key = norm
             addr = ipaddress.ip_address(norm)
-            if isinstance(addr, ipaddress.IPv4Address):
+            if is_cloudflare_ip(addr):
+                # Never whitelist a Cloudflare edge IP as a customer IP.
+                is_cf_edge_ip = True
+            elif isinstance(addr, ipaddress.IPv4Address):
                 if is_public_ipv4(addr):
                     detected_ip = str(addr)
             else:
@@ -911,7 +942,9 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
 
         country_hint = (self.headers.get("CF-IPCountry") or "").strip().upper() if trust_cf_headers else ""
         is_vpn_warning = False
-        if detected_ip and self.server.is_vpn_ip(detected_ip):
+        if is_cf_edge_ip:
+            is_vpn_warning = True
+        elif detected_ip and self.server.is_vpn_ip(detected_ip):
             is_vpn_warning = True
         elif country_hint and country_hint not in ("IR", "XX", "T1"):
             is_vpn_warning = True
@@ -922,6 +955,7 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
             "ipv6_client": ipv6_client,
             "country_hint": country_hint,
             "is_vpn_warning": is_vpn_warning,
+            "ip_source": ip_source,
         }
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -1114,6 +1148,7 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "dns_primary": self.server.cfg.dns_primary_ip,
                     "dns_secondary": self.server.cfg.dns_secondary_ip,
                     "detected_ip": detected_ip,
+                    "ip_source": ip_info["ip_source"],
                     "ipv6_client": ip_info["ipv6_client"],
                     "is_vpn_warning": ip_info["is_vpn_warning"],
                     "country_hint": ip_info["country_hint"],
@@ -1519,6 +1554,9 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "dns_used_bytes": used_bytes,
                     "dns_quota_bytes": quota_bytes,
                     "dns_quota_exceeded": quota_exceeded,
+                    "game_probes": list(iran_test.get("game_probes") or []),
+                    "games_ok_count": int(iran_test.get("games_ok_count", 0)),
+                    "games_total_count": int(iran_test.get("games_total_count", 0)),
                     "checks": {
                         "sub_check": {"ok": sub_ok, "detail_fa": sub_fa, "detail_en": sub_en},
                         "ipset_check": {"ok": ipset_ok, "detail_fa": ipset_fa, "detail_en": ipset_en},

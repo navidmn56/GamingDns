@@ -1731,6 +1731,22 @@ def udp_dns_query_a(host: str, port: int, qname: str, timeout: float = 2.5) -> t
     return list(detail["ips"]), float(detail["elapsed_ms"])
 
 
+GAME_PROBE_TARGETS: list[tuple[str, str, str]] = [
+    ("valorant", "Valorant / Riot", "playvalorant.com"),
+    ("cs2", "CS2 / Steam", "store.steampowered.com"),
+    ("fortnite", "Fortnite / Epic", "www.epicgames.com"),
+    ("cod", "Call of Duty", "www.callofduty.com"),
+    ("ea", "EA / FC / Apex", "www.ea.com"),
+    ("pubg", "PUBG Mobile", "www.pubgmobile.com"),
+    ("arena", "Arena Breakout", "www.arenabreakoutinfinite.com"),
+    ("psn", "PlayStation (PSN)", "www.playstation.com"),
+    ("xbox", "Xbox / Minecraft", "www.xbox.com"),
+    ("ubisoft", "Ubisoft / R6", "www.ubisoft.com"),
+    ("supercell", "Supercell", "supercell.com"),
+    ("battlenet", "Battle.net", "www.blizzard.com"),
+]
+
+
 def probe_sni_proxy_tls(sni_ip: str, port: int, server_name: str, timeout: float = 3.0) -> tuple[bool, float, str]:
     """Perform a live TCP + TLS ClientHello probe to the SNI proxy backend."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -1747,6 +1763,56 @@ def probe_sni_proxy_tls(sni_ip: str, port: int, server_name: str, timeout: float
     except Exception as exc:
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         return False, elapsed_ms, str(exc)
+
+
+def probe_game_targets(
+    dns_host: str,
+    dns_port: int,
+    sni_target: str,
+    sni_port: int,
+    targets: list[tuple[str, str, str]] = GAME_PROBE_TARGETS,
+    timeout: float = 2.5,
+) -> list[dict[str, Any]]:
+    """Probe curated gaming domains in parallel via DNS + SNI TLS handshake and return latency results."""
+
+    def _probe_one(item: tuple[str, str, str]) -> dict[str, Any]:
+        gid, name, domain = item
+        try:
+            res = udp_dns_query_detail(dns_host, dns_port, domain, timeout=timeout)
+        except Exception as exc:
+            return {
+                "id": gid,
+                "name": name,
+                "domain": domain,
+                "ok": False,
+                "dns_ok": False,
+                "sni_ok": False,
+                "latency_ms": 0.0,
+                "error": str(exc),
+            }
+        ips = list(res.get("ips") or [])
+        dns_ok = res.get("rcode") == 0 and bool(ips) and (sni_target in ips if sni_target else True)
+        sni_ok = False
+        sni_ms = 0.0
+        sni_err = ""
+        if dns_ok and sni_target:
+            sni_ok, sni_ms, sni_err = probe_sni_proxy_tls(sni_target, sni_port, domain, timeout=timeout)
+        elif not sni_target:
+            sni_err = "SNI_PROXY_IP not configured"
+        ok = bool(dns_ok and sni_ok)
+        return {
+            "id": gid,
+            "name": name,
+            "domain": domain,
+            "ok": ok,
+            "dns_ok": dns_ok,
+            "sni_ok": sni_ok,
+            "latency_ms": round(sni_ms if sni_ok else float(res.get("elapsed_ms", 0.0)), 1),
+            "error": "" if ok else (sni_err if dns_ok else str(res.get("rcode_name") or "DNS_FAIL")),
+        }
+
+    with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
+        return list(pool.map(_probe_one, targets))
 
 
 class IranAgentHTTPServer(ThreadingHTTPServer):
@@ -2113,6 +2179,15 @@ class IranAgentHandler(BaseHTTPRequestHandler):
                 else:
                     sni_ok, sni_ms, sni_err = False, 0.0, "SNI_PROXY_IP not configured"
 
+                game_probes = probe_game_targets(
+                    store.cfg.dns_test_host,
+                    store.cfg.dns_test_port,
+                    sni_target,
+                    store.cfg.sni_test_port,
+                )
+                games_ok_count = sum(1 for g in game_probes if g["ok"])
+                games_total_count = len(game_probes)
+
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -2132,6 +2207,9 @@ class IranAgentHandler(BaseHTTPRequestHandler):
                         "sni_ok": sni_ok,
                         "sni_latency_ms": sni_ms,
                         "sni_error": sni_err,
+                        "game_probes": game_probes,
+                        "games_ok_count": games_ok_count,
+                        "games_total_count": games_total_count,
                         "used_bytes": usage["used_bytes"],
                         "quota_bytes": usage["quota_bytes"],
                         "quota_exceeded": usage["quota_exceeded"],

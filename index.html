@@ -6184,6 +6184,109 @@
       background: rgba(14, 165, 233, 0.1);
     }
 
+    /* Connected game servers ping grid */
+    .dns-games-wrap {
+      display: none;
+      margin-top: 0.6rem;
+      padding-top: 0.55rem;
+      border-top: 1px dashed rgba(148, 163, 184, 0.28);
+    }
+
+    .dns-games-wrap.is-visible {
+      display: block;
+    }
+
+    .dns-games-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 0.45rem;
+    }
+
+    .dns-games-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+      gap: 0.38rem;
+    }
+
+    .dns-game-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+      padding: 0.34rem 0.5rem;
+      border-radius: 10px;
+      font-size: 0.68rem;
+      font-weight: 600;
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      background: rgba(16, 185, 129, 0.08);
+      color: var(--text-primary);
+      min-width: 0;
+    }
+
+    [data-theme="dark"] .dns-game-chip {
+      background: rgba(16, 185, 129, 0.12);
+    }
+
+    .dns-game-chip.is-fail {
+      border-color: rgba(239, 68, 68, 0.26);
+      background: rgba(239, 68, 68, 0.07);
+      opacity: 0.85;
+    }
+
+    .dns-game-name-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+      min-width: 0;
+    }
+
+    .dns-game-icon {
+      font-size: 0.66rem;
+      color: #10b981;
+      flex: 0 0 auto;
+    }
+
+    .dns-game-chip.is-fail .dns-game-icon {
+      color: #ef4444;
+    }
+
+    .dns-game-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      direction: ltr;
+    }
+
+    .dns-game-ms {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.63rem;
+      font-weight: 700;
+      padding: 0.12rem 0.34rem;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.16);
+      color: #047857;
+      direction: ltr;
+      flex: 0 0 auto;
+    }
+
+    [data-theme="dark"] .dns-game-ms {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.22);
+    }
+
+    .dns-game-chip.is-fail .dns-game-ms {
+      background: rgba(239, 68, 68, 0.16);
+      color: #dc2626;
+    }
+
+    [data-theme="dark"] .dns-game-chip.is-fail .dns-game-ms {
+      color: #fca5a5;
+    }
+
     /* DoH encrypted DNS links box */
     .dns-doh-badge {
       font-size: 0.65rem;
@@ -6977,6 +7080,12 @@
             <span id="lblDnsRunTestBtn">تست اتصال و عملکرد DNS</span>
           </button>
           <div class="dns-test-results" id="dnsTestResults"></div>
+          <div class="dns-games-wrap" id="dnsGameProbesWrap">
+            <div class="dns-games-head">
+              <span id="dnsGameProbesTitle">سرورهای بازی متصل‌شده</span>
+            </div>
+            <div class="dns-games-grid" id="dnsGameProbesGrid"></div>
+          </div>
           <div class="dns-test-verdict" id="dnsTestVerdict" role="status" aria-live="polite"></div>
         </div>
 
@@ -7304,7 +7413,9 @@
           dns_bar_wrong_dns: 'Your IP is registered, but this device is NOT using our DNS yet! Set the IP or DoH link.',
           dns_bar_not_registered: 'Your IP is NOT registered on our DNS yet — tap Manage DNS to activate.',
           dns_bar_vpn: 'VPN appears ON — turn off VPN and tap Recheck.',
-          dns_bar_btn_open: 'Manage DNS'
+          dns_bar_btn_open: 'Manage DNS',
+          dns_games_connected_title: 'Connected Game Servers ({ok}/{total})',
+          dns_games_none_connected: 'No game servers connected yet'
         },
         fa: {
           title: '{{ if .subTitle }}{{ .subTitle }}{{ else }}اشتراک{{ end }}',
@@ -7437,7 +7548,9 @@
           dns_bar_wrong_dns: 'IP شما ثبت است، اما DNS این دستگاه هنوز روی سرور ما نیست! آدرس یا لینک DoH را در تنظیمات وارد کنید.',
           dns_bar_not_registered: 'IP شما روی DNS ما نیست — برای ثبت و فعال‌سازی روی دکمه مدیریت بزنید.',
           dns_bar_vpn: 'فیلترشکن روشن به نظر می‌رسد — VPN را خاموش کرده و دوباره بررسی کنید.',
-          dns_bar_btn_open: 'مدیریت DNS'
+          dns_bar_btn_open: 'مدیریت DNS',
+          dns_games_connected_title: 'سرورهای بازی متصل‌شده ({ok} از {total})',
+          dns_games_none_connected: 'هنوز هیچ سرور بازی متصل نشد'
         }
       };
 
@@ -11209,12 +11322,17 @@
       function renderGamingDnsTestResults() {
         const listEl = document.getElementById('dnsTestResults');
         const verdictEl = document.getElementById('dnsTestVerdict');
+        const gamesWrapEl = document.getElementById('dnsGameProbesWrap');
+        const gamesTitleEl = document.getElementById('dnsGameProbesTitle');
+        const gamesGridEl = document.getElementById('dnsGameProbesGrid');
         if (!listEl || !verdictEl) return;
 
         const res = gamingDnsState.lastTestResult;
         if (!res || !res.checks) {
           listEl.className = 'dns-test-results';
           listEl.replaceChildren();
+          if (gamesWrapEl) gamesWrapEl.className = 'dns-games-wrap';
+          if (gamesGridEl) gamesGridEl.replaceChildren();
           verdictEl.className = 'dns-test-verdict';
           verdictEl.textContent = '';
           return;
@@ -11264,6 +11382,54 @@
           listEl.appendChild(row);
         });
         listEl.className = 'dns-test-results is-visible';
+
+        if (gamesWrapEl && gamesGridEl && gamesTitleEl) {
+          const probes = Array.isArray(res.game_probes) ? res.game_probes.slice() : [];
+          gamesGridEl.replaceChildren();
+          if (probes.length > 0) {
+            probes.sort(function(a, b) {
+              if (!!a.ok !== !!b.ok) return a.ok ? -1 : 1;
+              return (Number(a.latency_ms) || 9999) - (Number(b.latency_ms) || 9999);
+            });
+            const okCount = probes.filter(function(g) { return !!g.ok; }).length;
+            gamesTitleEl.textContent = okCount > 0
+              ? (t.dns_games_connected_title || 'Connected Game Servers ({ok}/{total})')
+                  .replace('{ok}', String(okCount))
+                  .replace('{total}', String(probes.length))
+              : (t.dns_games_none_connected || 'No game servers connected yet');
+            probes.forEach(function(g) {
+              const chip = document.createElement('div');
+              chip.className = 'dns-game-chip' + (g.ok ? '' : ' is-fail');
+              if (g.domain) chip.title = String(g.domain);
+
+              const nameWrap = document.createElement('span');
+              nameWrap.className = 'dns-game-name-wrap';
+
+              const icon = document.createElement('i');
+              icon.className = 'dns-game-icon fas ' + (g.ok ? 'fa-check-circle' : 'fa-times-circle');
+              icon.setAttribute('aria-hidden', 'true');
+              nameWrap.appendChild(icon);
+
+              const nameEl = document.createElement('span');
+              nameEl.className = 'dns-game-name';
+              nameEl.textContent = String(g.name || g.domain || g.id || '');
+              nameWrap.appendChild(nameEl);
+              chip.appendChild(nameWrap);
+
+              const msEl = document.createElement('span');
+              msEl.className = 'dns-game-ms';
+              msEl.textContent = g.ok && Number(g.latency_ms) > 0
+                ? Math.round(Number(g.latency_ms)) + ' ms'
+                : (g.ok ? 'OK' : 'ERR');
+              chip.appendChild(msEl);
+
+              gamesGridEl.appendChild(chip);
+            });
+            gamesWrapEl.className = 'dns-games-wrap is-visible';
+          } else {
+            gamesWrapEl.className = 'dns-games-wrap';
+          }
+        }
 
         const verdictText = currentLang === 'fa'
           ? (res.verdict_fa || '')
@@ -11767,7 +11933,17 @@
                 },
                 dns_split_check: { ok: true, latency_ms: 14, detail_fa: 'بازی‌ها از تانل گیم و سایت‌های عادی مستقیم باز می‌شوند (14ms).', detail_en: 'Game domains route via SNI proxy and Google stays direct (14ms).' },
                 sni_proxy_check: { ok: true, latency_ms: 38, detail_fa: 'ارتباط با سرور ضدتحریم بازی‌ها برقرار است (38ms).', detail_en: 'Gaming anti-sanction SNI proxy is reachable (38ms).' }
-              }
+              },
+              games_ok_count: 6,
+              games_total_count: 6,
+              game_probes: [
+                { id: 'valorant', name: 'Valorant / Riot', domain: 'playvalorant.com', ok: true, latency_ms: 34 },
+                { id: 'cs2', name: 'CS2 / Steam', domain: 'store.steampowered.com', ok: true, latency_ms: 39 },
+                { id: 'fortnite', name: 'Fortnite / Epic', domain: 'www.epicgames.com', ok: true, latency_ms: 42 },
+                { id: 'cod', name: 'Call of Duty', domain: 'www.callofduty.com', ok: true, latency_ms: 45 },
+                { id: 'pubg', name: 'PUBG Mobile', domain: 'www.pubgmobile.com', ok: true, latency_ms: 41 },
+                { id: 'arena', name: 'Arena Breakout', domain: 'www.arenabreakoutinfinite.com', ok: true, latency_ms: 47 }
+              ]
             };
             return;
           }

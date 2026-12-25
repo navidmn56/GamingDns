@@ -216,7 +216,8 @@ def start_mock_dns_server(
                 header = txid + struct.pack("!HHHHH", 0x8182, 1, 0, 0, 0)
                 sock.sendto(header + question, addr)
                 continue
-            target_ip = game_ip if qname == "ea.com" else direct_ip
+            game_domains = {"ea.com"} | {dom.lower() for _, _, dom in iran_dns_agent.GAME_PROBE_TARGETS}
+            target_ip = game_ip if qname in game_domains else direct_ip
             header = txid + struct.pack("!HHHHH", 0x8180, 1, 1, 0, 0)
             answer = struct.pack("!HHHIH", 0xC00C, 1, 1, 60, 4) + socket.inet_aton(target_ip)
             sock.sendto(header + question + answer, addr)
@@ -375,6 +376,7 @@ def test_config_renderer(tmp: Path) -> None:
 
     html_src = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
     assert "api4.ipify.org" not in html_src, "External ipify fallback must stay removed"
+    assert "dnsGameProbesGrid" in html_src and "innerHTML" not in html_src.split("GAMING_DNS_CONFIG", 1)[1], "Game probes grid must exist without innerHTML"
     disabled_html = render_dns_configs.transform_sub_html(html_src, enable=False)
     assert "enabled: false" in disabled_html
     assert 'id="gamingDnsCard" aria-label="Gaming DNS" style="display:none !important;"' in disabled_html
@@ -679,6 +681,28 @@ def run_tests() -> None:
             finally:
                 foreign_srv.cfg = old_trust
 
+            # 5f. Verified Cloudflare edge peer in X-Real-IP unlocks CF-Connecting-IP automatically
+            code, st_cf = http_json(
+                "GET",
+                f"{foreign_url}/api/dns/status?sub_id=sub-active-1",
+                headers={
+                    "X-Real-IP": "172.64.0.5",
+                    "CF-Connecting-IP": "5.120.10.44",
+                    "CF-IPCountry": "IR",
+                },
+            )
+            assert code == 200 and st_cf["detected_ip"] == "5.120.10.44" and st_cf["ip_source"] == "cloudflare_verified", (code, st_cf)
+
+            # 5g. Cloudflare edge IP without CF-Connecting-IP is never whitelisted
+            code, bad_cf = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-active-1"},
+                headers={"X-Real-IP": "172.64.0.5"},
+            )
+            assert code == 400 and bad_cf.get("error") == "vpn_ip_rejected", (code, bad_cf)
+            assert "172.64.0.5" not in iran_srv.store.ipset.dry_run_ips
+
             # 6. Inactive & unknown subscriptions rejected (403 / 404)
             for inactive_sub, expected_code in (
                 ("sub-expired-3", 403),
@@ -709,6 +733,10 @@ def run_tests() -> None:
                 assert split_chk["game_rcode"] == "NOERROR", split_chk
                 assert split_chk["direct_rcode"] == "NOERROR", split_chk
                 assert split_chk["signed_ok"] is True, split_chk
+                assert body["games_total_count"] == len(iran_dns_agent.GAME_PROBE_TARGETS), body
+                assert body["games_ok_count"] == body["games_total_count"], body
+                assert len(body["game_probes"]) == body["games_total_count"], body
+                assert all(g["ok"] is True and g["latency_ms"] >= 0 for g in body["game_probes"]), body["game_probes"]
 
             # 7b. Verify RCODE reporting & forged empty DS detection
             sf_sock, sf_port, sf_stop = start_mock_dns_server("127.0.0.1", "142.250.180.14", servfail_domains={"google.com"})
@@ -795,6 +823,69 @@ def run_tests() -> None:
 
             redacted = diagnostics.redact_secrets('bash install.sh --setup-foreign "eyJ1IjoiYWJjZGVmZ2hpamtsbW5vcCJ9" API_SECRET=0123456789abcdef')
             assert "eyJ1Ijoi" not in redacted and "0123456789abcdef" not in redacted and "<REDACTED>" in redacted, redacted
+
+            # 7d. Ping parsing, grading & metering diagnostics
+            lp = diagnostics.parse_ping_output(
+                "5 packets transmitted, 5 received, 0% packet loss, time 4005ms\n"
+                "rtt min/avg/max/mdev = 24.100/28.500/35.200/3.800 ms\n"
+            )
+            assert lp["ok"] is True and lp["avg_ms"] == 28.5 and lp["jitter_ms"] == 3.8 and lp["grade"] == "EXCELLENT", lp
+
+            wp = diagnostics.parse_ping_output(
+                "    Packets: Sent = 5, Received = 4, Lost = 1 (20% loss),\n"
+                "    Minimum = 90ms, Maximum = 140ms, Average = 115ms\n"
+            )
+            assert wp["ok"] is True and wp["loss_pct"] == 20.0 and wp["grade"] == "POOR", wp
+
+            assert diagnostics.grade_ping_ms(60.0, 0.0)[0] == "GOOD"
+            assert diagnostics.grade_ping_ms(105.0, 0.0)[0] == "FAIR"
+            assert diagnostics.grade_ping_ms(None, 100.0)[0] == "UNREACHABLE"
+
+            # Metering check on Iran state.db (READY -> ACTIVE) & SNI log/offset (ACTIVE / WARN)
+            m_iran_env = tmp / "iran-diag.env"
+            m_iran_env.write_text(
+                f"DB_PATH={agent_db}\nALLOWED_FOREIGN_IPS=5.120.10.200,5.120.10.201\n",
+                encoding="utf-8",
+            )
+            m_ready = diagnostics.check_metering_status(
+                iran_config_file=str(m_iran_env),
+                sni_config_file=str(tmp / "no-sni.env"),
+                foreign_config_file=str(tmp / "no-for.env"),
+                sni_ip="5.120.10.201",
+            )
+            assert m_ready["status"] == "READY" and m_ready["ok"] is True, m_ready
+
+            m_warn_sni = diagnostics.check_metering_status(
+                iran_config_file=str(m_iran_env),
+                sni_config_file=str(tmp / "no-sni.env"),
+                foreign_config_file=str(tmp / "no-for.env"),
+                sni_ip="199.1.1.1",
+            )
+            assert m_warn_sni["status"] == "WARN" and m_warn_sni["ok"] is False, m_warn_sni
+
+            sni_diag_log = tmp / "diag-sni.log"
+            sni_diag_off = tmp / "diag-sni-off.json"
+            sni_diag_log.write_text("5.120.10.3 300 200 200\n", encoding="utf-8")
+            sni_diag_off.write_text(json.dumps({"offset": 24, "pending": {}}), encoding="utf-8")
+            m_sni_env = tmp / "sni-diag.env"
+            m_sni_env.write_text(
+                f"NGINX_USAGE_LOG={sni_diag_log}\nSTATE_OFFSET_FILE={sni_diag_off}\n",
+                encoding="utf-8",
+            )
+            m_sni_active = diagnostics.check_metering_status(
+                iran_config_file=str(tmp / "no-iran.env"),
+                sni_config_file=str(m_sni_env),
+                foreign_config_file=str(tmp / "no-for.env"),
+            )
+            assert m_sni_active["status"] == "ACTIVE" and m_sni_active["ok"] is True, m_sni_active
+
+            sni_diag_off.write_text(json.dumps({"offset": 24, "pending": {"5.120.10.3": 500}}), encoding="utf-8")
+            m_sni_pend = diagnostics.check_metering_status(
+                iran_config_file=str(tmp / "no-iran.env"),
+                sni_config_file=str(m_sni_env),
+                foreign_config_file=str(tmp / "no-for.env"),
+            )
+            assert m_sni_pend["status"] == "WARN" and m_sni_pend["ok"] is False, m_sni_pend
 
             # 8. SNI usage log parsing + crash-safe durable pending + allowed-ips sync + 10GB quota + renewal reset
             usage_parsed = sni_usage_agent.parse_usage_lines(
