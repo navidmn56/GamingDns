@@ -1264,6 +1264,25 @@ def run_tests() -> None:
             _out2 = _buf.getvalue()
             assert _rc == 0 and "2-Server" in _out2 and "Foreign+SNI" in _out2, _out2
 
+            # 14. DoH HTTP 403 rejection, tolerant /dq/<token>/ matching & monotonic Lua state versions
+            dd_conf = render_dns_configs.render_dnsdist_config(doh_enabled=True, doh_domain="dns.example.net")
+            assert "setHTTPResponse(403, 'Forbidden', 'text/plain')" in dd_conf, dd_conf
+            assert "dh:setQR(true)" in dd_conf, dd_conf
+            assert "DNSAction.HeaderModify" in dd_conf, dd_conf
+            assert "^/dq/([A-Za-z0-9_%-]+)/?$" in dd_conf, dd_conf
+            assert "hpath:gsub('%?.*$', '')" in dd_conf, dd_conf
+
+            import re as _re
+            iran_srv.store.sync_dnsdist_state()
+            m_v1 = _re.match(r"^-- ver=(\d+)", dns_state_lua.read_text(encoding="utf-8"))
+            assert m_v1 is not None, dns_state_lua.read_text(encoding="utf-8")
+            ver1 = int(m_v1.group(1))
+            iran_srv.store.sync_dnsdist_state()
+            m_v2 = _re.match(r"^-- ver=(\d+)", dns_state_lua.read_text(encoding="utf-8"))
+            assert m_v2 is not None, dns_state_lua.read_text(encoding="utf-8")
+            ver2 = int(m_v2.group(1))
+            assert ver1 > 10**12 and ver2 > ver1, (ver1, ver2)
+
             print("ALL E2E TESTS PASSED")
         finally:
             dns_stop.set()

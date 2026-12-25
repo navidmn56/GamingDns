@@ -774,7 +774,8 @@ class IpsetStateStore:
         if not state_path.parent.is_dir():
             return
         with self._lock:
-            ver = self._ips_version
+            ver = max(int(time.time_ns()), getattr(self, "_last_state_ver", 0) + 1)
+            self._last_state_ver = ver
             enabled = self.is_service_enabled()
             now_sec = int(time.time())
             allowed_ips = self.get_all_distinct_ips() if enabled else []
