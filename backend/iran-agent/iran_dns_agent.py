@@ -1747,22 +1747,45 @@ GAME_PROBE_TARGETS: list[tuple[str, str, str]] = [
 ]
 
 
-def probe_sni_proxy_tls(sni_ip: str, port: int, server_name: str, timeout: float = 3.0) -> tuple[bool, float, str]:
-    """Perform a live TCP + TLS ClientHello probe to the SNI proxy backend."""
+def probe_sni_proxy_tls_detail(sni_ip: str, port: int, server_name: str, timeout: float = 3.0) -> dict[str, Any]:
+    """Perform a live TCP + TLS ClientHello probe and separate TCP connect RTT from single-RTT TLS handshake."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     t0 = time.perf_counter()
     try:
         with socket.create_connection((sni_ip, port), timeout=timeout) as raw_sock:
+            t1 = time.perf_counter()
             raw_sock.settimeout(timeout)
             with ctx.wrap_socket(raw_sock, server_hostname=server_name) as tls_sock:
                 tls_sock.version()
-        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        return True, elapsed_ms, "ok"
+            t2 = time.perf_counter()
+        tcp_ms = round(max(0.1, (t1 - t0) * 1000.0), 1)
+        tls_ms = round((t2 - t1) * 1000.0, 1)
+        total_ms = round(max(0.1, (t2 - t0) * 1000.0), 1)
+        rtt_ms = round(max(0.1, tls_ms if tls_ms > 0 else total_ms), 1)
+        return {
+            "ok": True,
+            "rtt_ms": rtt_ms,
+            "tcp_ms": tcp_ms,
+            "total_ms": total_ms,
+            "error": "ok",
+        }
     except Exception as exc:
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-        return False, elapsed_ms, str(exc)
+        return {
+            "ok": False,
+            "rtt_ms": elapsed_ms,
+            "tcp_ms": 0.0,
+            "total_ms": elapsed_ms,
+            "error": str(exc),
+        }
+
+
+def probe_sni_proxy_tls(sni_ip: str, port: int, server_name: str, timeout: float = 3.0) -> tuple[bool, float, str]:
+    """Perform a live TCP + TLS ClientHello probe to the SNI proxy backend (returns single-RTT ms)."""
+    detail = probe_sni_proxy_tls_detail(sni_ip, port, server_name, timeout=timeout)
+    return bool(detail["ok"]), float(detail["rtt_ms"]), str(detail["error"])
 
 
 def probe_game_targets(
@@ -1788,15 +1811,21 @@ def probe_game_targets(
                 "dns_ok": False,
                 "sni_ok": False,
                 "latency_ms": 0.0,
+                "total_ms": 0.0,
                 "error": str(exc),
             }
         ips = list(res.get("ips") or [])
         dns_ok = res.get("rcode") == 0 and bool(ips) and (sni_target in ips if sni_target else True)
         sni_ok = False
         sni_ms = 0.0
+        sni_total_ms = 0.0
         sni_err = ""
         if dns_ok and sni_target:
-            sni_ok, sni_ms, sni_err = probe_sni_proxy_tls(sni_target, sni_port, domain, timeout=timeout)
+            det = probe_sni_proxy_tls_detail(sni_target, sni_port, domain, timeout=timeout)
+            sni_ok = bool(det["ok"])
+            sni_ms = float(det["rtt_ms"])
+            sni_total_ms = float(det["total_ms"])
+            sni_err = str(det["error"])
         elif not sni_target:
             sni_err = "SNI_PROXY_IP not configured"
         ok = bool(dns_ok and sni_ok)
@@ -1808,6 +1837,7 @@ def probe_game_targets(
             "dns_ok": dns_ok,
             "sni_ok": sni_ok,
             "latency_ms": round(sni_ms if sni_ok else float(res.get("elapsed_ms", 0.0)), 1),
+            "total_ms": round(sni_total_ms if sni_ok else float(res.get("elapsed_ms", 0.0)), 1),
             "error": "" if ok else (sni_err if dns_ok else str(res.get("rcode_name") or "DNS_FAIL")),
         }
 

@@ -377,6 +377,8 @@ def test_config_renderer(tmp: Path) -> None:
     html_src = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
     assert "api4.ipify.org" not in html_src, "External ipify fallback must stay removed"
     assert "dnsGameProbesGrid" in html_src and "innerHTML" not in html_src.split("GAMING_DNS_CONFIG", 1)[1], "Game probes grid must exist without innerHTML"
+    assert "fetchDnsWithTimeout" in html_src, "Timeout helper must exist in index.html"
+    assert html_src.index('id="dnsModalFeedback"') < html_src.index('id="dnsModalPrimaryIp"'), "Feedback banner must appear above DNS box"
     disabled_html = render_dns_configs.transform_sub_html(html_src, enable=False)
     assert "enabled: false" in disabled_html
     assert 'id="gamingDnsCard" aria-label="Gaming DNS" style="display:none !important;"' in disabled_html
@@ -506,10 +508,26 @@ def run_tests() -> None:
         foreign_thread.start()
 
         try:
-            # 1. Health endpoint + TLS pinning verification + strict read-only x-ui.db guard + no wildcard CORS
+            # 1. Health endpoint + TLS pinning verification + strict read-only x-ui.db guard + safe CORS
             code, body, resp_hdrs = http_json_full("GET", f"{foreign_url}/api/dns/health")
             assert code == 200 and body["ok"] and body["xui_db"] and body["iran_agent"], (code, body)
             assert "access-control-allow-origin" not in resp_hdrs, resp_hdrs
+
+            # Cross-port same-hostname Origin is allowed; third-party Origin is blocked
+            code, _, cors_ok_hdrs = http_json_full(
+                "GET",
+                f"{foreign_url}/api/dns/health",
+                headers={"Origin": "http://127.0.0.1:2096"},
+            )
+            assert code == 200 and cors_ok_hdrs.get("access-control-allow-origin") == "http://127.0.0.1:2096", cors_ok_hdrs
+            assert cors_ok_hdrs.get("vary") == "Origin", cors_ok_hdrs
+
+            code, _, cors_bad_hdrs = http_json_full(
+                "GET",
+                f"{foreign_url}/api/dns/health",
+                headers={"Origin": "https://evil.example.com"},
+            )
+            assert code == 200 and "access-control-allow-origin" not in cors_bad_hdrs, cors_bad_hdrs
             with contextlib.closing(foreign_srv.checker._connect_ro()) as ro_conn:
                 ro_blocked = False
                 try:
@@ -736,7 +754,7 @@ def run_tests() -> None:
                 assert body["games_total_count"] == len(iran_dns_agent.GAME_PROBE_TARGETS), body
                 assert body["games_ok_count"] == body["games_total_count"], body
                 assert len(body["game_probes"]) == body["games_total_count"], body
-                assert all(g["ok"] is True and g["latency_ms"] >= 0 for g in body["game_probes"]), body["game_probes"]
+                assert all(g["ok"] is True and g["latency_ms"] >= 0 and "total_ms" in g for g in body["game_probes"]), body["game_probes"]
 
             # 7b. Verify RCODE reporting & forged empty DS detection
             sf_sock, sf_port, sf_stop = start_mock_dns_server("127.0.0.1", "142.250.180.14", servfail_domains={"google.com"})
@@ -839,6 +857,9 @@ def run_tests() -> None:
 
             assert diagnostics.grade_ping_ms(60.0, 0.0)[0] == "GOOD"
             assert diagnostics.grade_ping_ms(105.0, 0.0)[0] == "FAIR"
+            assert diagnostics.grade_ping_ms(135.0, 0.0)[0] == "FAIR"
+            assert diagnostics.grade_ping_ms(135.0, 5.0)[0] == "POOR"
+            assert diagnostics.grade_ping_ms(170.0, 0.0)[0] == "POOR"
             assert diagnostics.grade_ping_ms(None, 100.0)[0] == "UNREACHABLE"
 
             # Metering check on Iran state.db (READY -> ACTIVE) & SNI log/offset (ACTIVE / WARN)

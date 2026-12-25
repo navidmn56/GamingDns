@@ -481,11 +481,11 @@ def grade_ping_ms(avg_ms: float | None, loss_pct: float = 0.0) -> tuple[str, str
     """Return (grade, summary) for gaming latency quality."""
     if avg_ms is None or avg_ms <= 0 or loss_pct >= 100.0:
         return "UNREACHABLE", "No response"
-    if loss_pct > 2.0 or avg_ms > 130.0:
+    if loss_pct > 2.0 or avg_ms > 155.0:
         return "POOR", f"High latency/loss (avg={avg_ms:.1f}ms, loss={loss_pct:.0f}%)"
-    if avg_ms > 85.0:
+    if avg_ms > 95.0:
         return "FAIR", f"Playable with slight delay (avg={avg_ms:.1f}ms, loss={loss_pct:.0f}%)"
-    if avg_ms > 45.0:
+    if avg_ms > 50.0:
         return "GOOD", f"Good for gaming (avg={avg_ms:.1f}ms, loss={loss_pct:.0f}%)"
     return "EXCELLENT", f"Low-ping optimal (avg={avg_ms:.1f}ms, loss={loss_pct:.0f}%)"
 
@@ -921,14 +921,16 @@ def run_three_server_test(
 
         def _probe_sni_game(item: tuple[str, str, str]) -> dict[str, Any]:
             gid, name, domain = item
-            ok, ms, err = agent.probe_sni_proxy_tls(sni_ip, 443, domain, timeout=3.0)
+            det = agent.probe_sni_proxy_tls_detail(sni_ip, 443, domain, timeout=3.0)
+            ok = bool(det["ok"])
             return {
                 "id": gid,
                 "name": name,
                 "domain": domain,
                 "ok": ok,
-                "latency_ms": ms,
-                "error": "" if ok else err,
+                "latency_ms": float(det["rtt_ms"]),
+                "total_ms": float(det["total_ms"]),
+                "error": "" if ok else str(det["error"]),
             }
 
         with ThreadPoolExecutor(max_workers=max(1, len(targets))) as pool:
@@ -997,11 +999,21 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     c = lambda s: _ansi("36", s, use_color)
     d = lambda s: _ansi("2", s, use_color)
 
+    cols = shutil.get_terminal_size((78, 24)).columns
+    box_w = min(max(cols - 2, 44), 68)
+    inner_w = box_w - 2
+    title = "GamingDns — Live 3-Server Connection & Ping Test"
+    if len(title) > inner_w:
+        title = "GamingDns — 3-Server Test"
+    pad_left = max(0, (inner_w - len(title)) // 2)
+    pad_right = max(0, inner_w - len(title) - pad_left)
+    line_eq = "═" * box_w
+
     ips = report["ips"]
-    print(c("╔══════════════════════════════════════════════════════════════╗"))
-    print(c("║") + b("       GamingDns — Live 3-Server Connection & Ping Test       ") + c("║"))
-    print(c("╚══════════════════════════════════════════════════════════════╝"))
-    print(f"  Iran DNS: {b(ips['iran'])}   Foreign 3X-UI: {b(ips['foreign'])}   SNI: {b(ips['sni'])}")
+    print(c("╔" + "═" * inner_w + "╗"))
+    print(c("║") + (" " * pad_left) + b(title) + (" " * pad_right) + c("║"))
+    print(c("╚" + "═" * inner_w + "╝"))
+    print(f"  Iran DNS: {b(ips['iran'])} | Foreign: {b(ips['foreign'])} | SNI: {b(ips['sni'])}")
     if ips.get("doh_domain"):
         print(f"  DoH Domain: {b(ips['doh_domain'])}")
 
@@ -1011,7 +1023,10 @@ def print_three_server_report(report: dict[str, Any]) -> int:
             proc = row["process"] or "?"
             pid_txt = f"pid={row['pid']}" if row["pid"] else "-"
             warn = r(" [INTERNAL EXPOSED!]") if row in report["internal_exposed"] else ""
-            print(f"  :{row['port']:<5} {row['proto'].upper():<4} {row['addr']:<22} {proc:<14} {d(pid_txt)}{warn}")
+            if cols < 68:
+                print(f"  :{row['port']} {row['proto'].upper()} {row['addr']} ({proc} {pid_txt}){warn}")
+            else:
+                print(f"  :{row['port']:<5} {row['proto'].upper():<4} {row['addr']:<22} {proc:<14} {d(pid_txt)}{warn}")
     else:
         print(d("  (ss output unavailable on this host)"))
 
@@ -1023,24 +1038,29 @@ def print_three_server_report(report: dict[str, Any]) -> int:
         icmp = lat["icmp"]
         tcp = lat["tcp"]
         icmp_str = (
-            f"ICMP avg={icmp['avg_ms']}ms min={icmp['min_ms']} max={icmp['max_ms']} jitter={icmp['jitter_ms']} loss={icmp['loss_pct']}%"
+            f"ICMP avg={icmp['avg_ms']}ms jit={icmp['jitter_ms']}ms loss={icmp['loss_pct']}%"
             if icmp["ok"]
             else f"ICMP blocked/loss={icmp['loss_pct']}%"
         )
         tcp_str = (
-            f"TCP:{tcp['port']} avg={tcp['avg_ms']}ms jitter={tcp['jitter_ms']}ms"
+            f"TCP:{tcp['port']} avg={tcp['avg_ms']}ms"
             if tcp["ok"]
             else "TCP unreachable"
         )
-        print(f"  {label} {lat['host']:<16} [{badge:<11}] {icmp_str} | {tcp_str}")
+        if cols < 68:
+            print(f"  {label.strip()} {lat['host']} [{badge}]")
+            print(f"    {icmp_str} | {tcp_str}")
+        else:
+            print(f"  {label} {lat['host']:<16} [{badge}] {icmp_str} | {tcp_str}")
 
     print("\n" + b("[3] Service Checks (DNS / DoH / Foreign API / Anti-Open-Relay)"))
     dns = report["dns_health"]
     dns_mark = g("PASS") if dns.get("ok") else r("FAIL")
-    print(f"  [{dns_mark}] Iran Split-DNS :53 -> ea.com / example.com / apple.com / google.com")
+    print(f"  [{dns_mark}] Iran Split-DNS :53")
     for name, info in (dns.get("checks") or {}).items():
         cm = g("OK") if info["ok"] else y("WARN")
-        print(f"        {cm} {name:<12} rcode={info['rcode']:<8} ips={','.join(info['ips']) or '-'} ({info['ms']}ms)")
+        ip_summary = ",".join(info["ips"][:2]) + (f" (+{len(info['ips']) - 2})" if len(info["ips"]) > 2 else "")
+        print(f"        {cm} {name:<12} {info['rcode']:<8} {ip_summary or '-'} ({info['ms']}ms)")
 
     doh = report["doh_check"]
     if doh["enabled"]:
@@ -1052,7 +1072,7 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     fh = report["foreign_health"]
     fm = g("PASS") if fh["ok"] else r("FAIL")
     fh_desc = (
-        f"xui_db={fh['xui_db']} iran_agent={fh['iran_agent']} ({fh['latency_ms']}ms) via {fh['url']}"
+        f"xui_db={fh['xui_db']} iran_agent={fh['iran_agent']} ({fh['latency_ms']}ms)"
         if fh["ok"]
         else f"{fh['error']}"
     )
@@ -1068,8 +1088,18 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     )
     for gp in sorted_games:
         gm = g("OK  ") if gp["ok"] else r("FAIL")
-        ms_txt = f"{gp['latency_ms']:.1f} ms" if gp["ok"] else (gp["error"] or "timeout")[:42]
-        print(f"  [{gm}] {gp['name']:<20} {d(gp['domain']):<30} {ms_txt}")
+        if gp["ok"]:
+            tot = gp.get("total_ms")
+            if cols < 68 or not tot:
+                ms_txt = f"{gp['latency_ms']:.1f}ms"
+            else:
+                ms_txt = f"RTT={gp['latency_ms']:.1f}ms (TLS {tot:.0f}ms)"
+        else:
+            ms_txt = (gp["error"] or "timeout")[:38]
+        if cols < 68:
+            print(f"  [{gm}] {gp['name']} — {ms_txt}")
+        else:
+            print(f"  [{gm}] {gp['name']:<19} {d(gp['domain']):<28} {ms_txt}")
 
     print("\n" + b("[5] Usage Metering / Billing Check (10 GB Quota)"))
     met = report["metering"]
@@ -1080,10 +1110,9 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     pv = report["ping_verdict"]
     ov_col = g(ov) if ov == "WORKING" else (y(ov) if ov == "PARTIAL" else r(ov))
     pv_col = g(pv) if pv in ("EXCELLENT", "GOOD") else (y(pv) if pv == "FAIR" else r(pv))
-    print("\n" + c("══════════════════════════════════════════════════════════════"))
-    print(f"  FINAL VERDICT: {b(ov_col)}   |   PING QUALITY: {b(pv_col)}")
-    print(f"  GAMES CONNECTED: {report['games_ok_count']}/{report['games_total_count']}   |   BILLING/METER: {met['status']}")
-    print(c("══════════════════════════════════════════════════════════════"))
+    print("\n" + c(line_eq))
+    print(f"  VERDICT: {b(ov_col)} | PING: {b(pv_col)} | GAMES: {report['games_ok_count']}/{report['games_total_count']} | METER: {met['status']}")
+    print(c(line_eq))
     return 0 if ov == "WORKING" else 1
 
 

@@ -6986,6 +6986,8 @@
       <p class="dns-modal-sub" id="lblDnsModalSub">برای استفاده از DNS روی ویندوز، کنسول یا موبایل، آی‌پی اینترنت خود را ثبت کنید:</p>
 
       <div class="dns-modal-body">
+        <div class="dns-modal-feedback" id="dnsModalFeedback" role="status" aria-live="polite"></div>
+
         <!-- Primary DNS Address -->
         <div class="dns-box">
           <div class="dns-box-head">
@@ -7088,8 +7090,6 @@
           </div>
           <div class="dns-test-verdict" id="dnsTestVerdict" role="status" aria-live="polite"></div>
         </div>
-
-        <div class="dns-modal-feedback" id="dnsModalFeedback" role="status" aria-live="polite"></div>
 
         <!-- Active Registered IPs -->
         <div class="dns-box">
@@ -7399,6 +7399,7 @@
           dns_sub_inactive: 'Your subscription is inactive or expired.',
           dns_quota_exceeded_msg: 'Your 10 GB Gaming DNS traffic quota is full for this cycle.',
           dns_network_error: 'Could not reach Gaming DNS backend.',
+          dns_timeout_error: 'Connection to Gaming DNS API timed out. Check firewall port {port} or proxy settings.',
           dns_doh_title: 'Encrypted DoH Links (System-Wide)',
           dns_doh_primary: '1. Primary DoH Link (Token + IP Lock):',
           dns_doh_secondary: '2. Secondary DoH Link (Registered IP):',
@@ -7534,6 +7535,7 @@
           dns_sub_inactive: 'اشتراک شما غیرفعال یا منقضی شده است.',
           dns_quota_exceeded_msg: 'سهمیه ۱۰ گیگابایتی DNS گیمینگ این دوره به پایان رسیده است.',
           dns_network_error: 'خطا در ارتباط با سرور مدیریت DNS.',
+          dns_timeout_error: 'زمان انتظار برای پاسخ سرور DNS به پایان رسید؛ باز بودن پورت {port} یا تنظیمات پروکسی/کلودفلر را بررسی کنید.',
           dns_doh_title: 'لینک‌های DoH رمزنگاری‌شده (کل سیستم و گوشی)',
           dns_doh_primary: '۱. لینک اصلی DoH (توکن اختصاصی + قفل IP):',
           dns_doh_secondary: '۲. لینک دوم DoH (پشتیبان — بر پایه IP ثبت‌شده):',
@@ -11291,6 +11293,33 @@
 
       // External IP lookup (ipify fallback) intentionally removed so the backend only trusts verified socket/proxy IPv4.
 
+      async function fetchDnsWithTimeout(url, options, timeoutMs) {
+        const ms = timeoutMs || 8000;
+        const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(function() { ctrl.abort(); }, ms) : null;
+        const opts = Object.assign({}, options || {});
+        if (ctrl) opts.signal = ctrl.signal;
+        try {
+          return await fetch(url, opts);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+
+      function getDnsFetchErrorMsg(err, fallbackKey) {
+        const t = translations[currentLang] || translations.fa;
+        if (err && err.name === 'AbortError') {
+          const p = String(GAMING_DNS_CONFIG.apiPort || '443').trim() || '443';
+          return (t.dns_timeout_error || t[fallbackKey] || '').replace('{port}', p);
+        }
+        return t[fallbackKey] || '';
+      }
+
+      function isDnsModalVisible() {
+        const modal = document.getElementById('gamingDnsModal');
+        return !!(modal && modal.classList.contains('active'));
+      }
+
       function setDnsModalFeedback(type, message) {
         const box = document.getElementById('dnsModalFeedback');
         if (!box) return;
@@ -11624,7 +11653,7 @@
         // Render DoH links box
         const dohBox = document.getElementById('dnsDohBox');
         if (dohBox) {
-          const showDoh = !!(gamingDnsState.dohEnabled && gamingDnsState.dohUrlPrimary && gamingDnsState.subActive);
+          const showDoh = !!(gamingDnsState.dohEnabled && gamingDnsState.dohUrlPrimary && gamingDnsState.subActive !== false);
           dohBox.style.display = showDoh ? '' : 'none';
           const pEl = document.getElementById('dnsDohPrimaryUrl');
           const sEl = document.getElementById('dnsDohSecondaryUrl');
@@ -11752,7 +11781,7 @@
 
           const base = resolveDnsApiBase();
           const url = base + '/api/dns/status?sub_id=' + encodeURIComponent(subId);
-          const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
+          const resp = await fetchDnsWithTimeout(url, { method: 'GET', cache: 'no-store' }, 8000);
           let data = {};
           try {
             data = await resp.json();
@@ -11764,7 +11793,7 @@
               gamingDnsState.loaded = true;
               gamingDnsState.subActive = false;
             }
-            if (forceRefresh && gamingDnsState.lastErrorMsg) {
+            if ((forceRefresh || isDnsModalVisible()) && gamingDnsState.lastErrorMsg) {
               setDnsModalFeedback('error', gamingDnsState.lastErrorMsg);
             }
             return;
@@ -11806,8 +11835,8 @@
             setDnsModalFeedback('error', t.dns_quota_exceeded_msg);
           }
         } catch (err) {
-          gamingDnsState.lastErrorMsg = (translations[currentLang] || translations.fa).dns_network_error;
-          if (forceRefresh) {
+          gamingDnsState.lastErrorMsg = getDnsFetchErrorMsg(err, 'dns_network_error');
+          if (forceRefresh || isDnsModalVisible()) {
             setDnsModalFeedback('error', gamingDnsState.lastErrorMsg);
           }
         } finally {
@@ -11862,11 +11891,11 @@
           }
 
           const base = resolveDnsApiBase();
-          const resp = await fetch(base + '/api/dns/register', {
+          const resp = await fetchDnsWithTimeout(base + '/api/dns/register', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sub_id: subId })
-          });
+          }, 10000);
           let data = {};
           try {
             data = await resp.json();
@@ -11949,11 +11978,11 @@
           }
 
           const base = resolveDnsApiBase();
-          const resp = await fetch(base + '/api/dns/test', {
+          const resp = await fetchDnsWithTimeout(base + '/api/dns/test', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sub_id: subId })
-          });
+          }, 15000);
           let data = {};
           try {
             data = await resp.json();
@@ -11995,11 +12024,11 @@
           }
 
           const base = resolveDnsApiBase();
-          const resp = await fetch(base + '/api/dns/remove', {
+          const resp = await fetchDnsWithTimeout(base + '/api/dns/remove', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sub_id: subId, ip: ip })
-          });
+          }, 8000);
           let data = {};
           try {
             data = await resp.json();
@@ -12073,11 +12102,11 @@
             return;
           }
           const base = resolveDnsApiBase();
-          const resp = await fetch(base + '/api/dns/doh/rotate', {
+          const resp = await fetchDnsWithTimeout(base + '/api/dns/doh/rotate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sub_id: subId })
-          });
+          }, 8000);
           const data = await resp.json().catch(function() { return {}; });
           if (!resp.ok || !data.ok) {
             setDnsModalFeedback('error', getDnsLocalizedMsg(data, 'dns_network_error'));
@@ -12106,11 +12135,11 @@
             return;
           }
           const base = resolveDnsApiBase();
-          const resp = await fetch(base + '/api/dns/doh/mode', {
+          const resp = await fetchDnsWithTimeout(base + '/api/dns/doh/mode', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sub_id: subId, ip_lock: nextLock })
-          });
+          }, 8000);
           const data = await resp.json().catch(function() { return {}; });
           if (!resp.ok || !data.ok) {
             setDnsModalFeedback('error', getDnsLocalizedMsg(data, 'dns_network_error'));
@@ -12211,11 +12240,11 @@
         renderLiveDnsBottomBar();
         try {
           const base = resolveDnsApiBase();
-          const sResp = await fetch(base + '/api/dns/canary/start', {
+          const sResp = await fetchDnsWithTimeout(base + '/api/dns/canary/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ sub_id: subId })
-          });
+          }, 8000);
           const sData = await sResp.json().catch(function() { return {}; });
           if (!sResp.ok || !sData.ok || !sData.canary_host) {
             gamingDnsState.barState = 'ip_only_ok';
@@ -12228,11 +12257,11 @@
           let proto = '';
           for (let attempt = 0; attempt < 2; attempt++) {
             await new Promise(function(resolve) { setTimeout(resolve, attempt === 0 ? 1200 : 1600); });
-            const cResp = await fetch(base + '/api/dns/canary/check', {
+            const cResp = await fetchDnsWithTimeout(base + '/api/dns/canary/check', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ sub_id: subId, nonce: sData.nonce })
-            });
+            }, 8000);
             const cData = await cResp.json().catch(function() { return {}; });
             if (cResp.ok && cData.ok && cData.seen) {
               seen = true;

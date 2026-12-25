@@ -56,11 +56,12 @@ die_code() {
   local msg="$2"
   local hint="${3:-}"
   log_event "ERROR" "${code}" "${msg}${hint:+ | Hint: ${hint}}"
-  echo "ERROR [${code}]: ${msg}" >&2
+  echo "" >&2
+  echo "${C_RED}${C_BOLD}[ERROR ${code}]${C_RESET} ${msg}" >&2
   if [[ -n "${hint}" ]]; then
-    echo "  Hint: ${hint}" >&2
+    echo "${C_YELLOW}[HINT]${C_RESET} ${hint}" >&2
   fi
-  echo "  Log:  ${SETUP_LOG}  |  Details: install.sh --logs" >&2
+  echo "${C_DIM}[LOG]  ${SETUP_LOG}  |  Details: install.sh --logs${C_RESET}" >&2
   exit 1
 }
 
@@ -69,8 +70,9 @@ on_err_trap() {
   local line="${1:-?}"
   local cmd="${2:-?}"
   log_event "ERROR" "E_UNEXPECTED" "Exit ${ec} at line ${line}: ${cmd}"
-  echo "ERROR [E_UNEXPECTED]: Installer stopped at line ${line} (exit ${ec})." >&2
-  echo "  Log: ${SETUP_LOG}  |  Run: install.sh --logs" >&2
+  echo "" >&2
+  echo "${C_RED}${C_BOLD}[ERROR E_UNEXPECTED]${C_RESET} Installer stopped at line ${line} (exit ${ec})." >&2
+  echo "${C_DIM}[LOG] ${SETUP_LOG}  |  Run: install.sh --logs${C_RESET}" >&2
 }
 
 trap 'on_err_trap "${LINENO}" "${BASH_COMMAND}"' ERR
@@ -1007,18 +1009,40 @@ PYEOF
   if [[ "${listen_host}" == "127.0.0.1" ]]; then
     trust_proxy_headers="true"
   else
-    cors_allow_origin="$(python3 - "${xui_db}" <<'PYEOF'
-import sqlite3, sys
+    cors_allow_origin="$(python3 - "${xui_db}" "${foreign_ip}" <<'PYEOF'
+import sqlite3, sys, urllib.parse
 from pathlib import Path
+foreign_ip = sys.argv[2].strip()
+origins: list[str] = []
+def add(o: str) -> None:
+    o = o.strip().rstrip("/")
+    if o and o not in origins and " " not in o:
+        origins.append(o)
 conn = sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
 conn.execute("PRAGMA query_only = ON;")
 try:
-    row = conn.execute("SELECT value FROM settings WHERE key='subDomain';").fetchone()
-    dom = (row[0] or "").strip().lower() if row else ""
-    if dom and " " not in dom and "/" not in dom:
-        print(f"https://{dom}")
+    rows = dict(conn.execute(
+        "SELECT key, value FROM settings WHERE key IN ('subDomain','subPort','subURI','webDomain');"
+    ).fetchall())
+    sub_dom = (rows.get("subDomain") or "").strip().lower()
+    web_dom = (rows.get("webDomain") or "").strip().lower()
+    sub_port = (rows.get("subPort") or "").strip()
+    sub_uri = (rows.get("subURI") or "").strip()
+    if sub_uri:
+        p = urllib.parse.urlsplit(sub_uri)
+        if p.scheme in ("http", "https") and p.netloc:
+            add(f"{p.scheme}://{p.netloc}")
+    if sub_dom and "/" not in sub_dom:
+        add(f"https://{sub_dom}")
+        if sub_port.isdigit():
+            add(f"https://{sub_dom}:{sub_port}")
+    if web_dom and "/" not in web_dom:
+        add(f"https://{web_dom}")
+    if foreign_ip and sub_port.isdigit():
+        add(f"https://{foreign_ip}:{sub_port}")
 finally:
     conn.close()
+print(",".join(origins))
 PYEOF
 )" || true
   fi
@@ -1568,6 +1592,20 @@ run_3server_test() {
     --doh-domain "${doh_domain}" || true
 }
 
+term_cols() {
+  local cols=""
+  if command -v tput >/dev/null 2>&1; then
+    cols="$(tput cols 2>/dev/null || true)"
+  fi
+  if [[ -z "${cols}" || ! "${cols}" =~ ^[0-9]+$ ]]; then
+    cols="${COLUMNS:-80}"
+  fi
+  if [[ "${cols}" -lt 36 ]]; then
+    cols=36
+  fi
+  echo "${cols}"
+}
+
 print_banner() {
   local repo_dir="${1:-}"
   local rev="main"
@@ -1594,43 +1632,76 @@ print_banner() {
   fi
 
   local role_txt="Not Installed"
-  local state_badge="${C_DIM}○ READY TO SETUP${C_RESET}"
+  local state_plain="READY TO SETUP"
+  local state_badge="${C_DIM}READY TO SETUP${C_RESET}"
   if [[ "${#roles[@]}" -gt 0 ]]; then
     local IFS=" + "
     role_txt="${roles[*]}"
     if [[ "${running}" -eq "${total}" ]]; then
-      state_badge="${C_GREEN}${C_BOLD}● RUNNING${C_RESET}"
+      state_plain="RUNNING"
+      state_badge="${C_GREEN}${C_BOLD}RUNNING${C_RESET}"
     elif [[ "${running}" -gt 0 ]]; then
-      state_badge="${C_YELLOW}${C_BOLD}◐ PARTIAL (${running}/${total})${C_RESET}"
+      state_plain="PARTIAL (${running}/${total})"
+      state_badge="${C_YELLOW}${C_BOLD}PARTIAL (${running}/${total})${C_RESET}"
     else
-      state_badge="${C_YELLOW}${C_BOLD}⏸ PAUSED / STOPPED${C_RESET}"
+      state_plain="PAUSED / STOPPED"
+      state_badge="${C_YELLOW}${C_BOLD}PAUSED / STOPPED${C_RESET}"
     fi
   fi
 
-  local extra_info=""
+  local doh_d="" ip_cnt=""
   if [[ -f /etc/gaming-dns-agent/config.env ]]; then
-    local doh_d="" ip_cnt=""
     doh_d="$(grep -E '^DOH_DOMAIN=' /etc/gaming-dns-agent/config.env | cut -d= -f2- || true)"
     if command -v ipset >/dev/null 2>&1; then
       ip_cnt="$(ipset list dns_users 2>/dev/null | awk '/Number of entries:/{print $4}' || true)"
     fi
-    extra_info="  DoH: ${C_BCYAN}${doh_d:-off}${C_RESET}   |   Registered IPs: ${C_BOLD}${ip_cnt:-0}${C_RESET}"
   fi
 
+  local cols
+  cols="$(term_cols)"
   echo ""
-  echo "${C_BCYAN}╔══════════════════════════════════════════════════════════════════╗${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}   ${C_BOLD}${C_GREEN}██████╗  █████╗ ███╗   ███╗██╗███╗   ██╗ ██████╗${C_RESET}               ${C_BCYAN}║${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}██╔════╝ ██╔══██╗████╗ ████║██║████╗  ██║██╔════╝${C_RESET}  ${C_BOLD}${C_CYAN}┌──────────┐${C_RESET} ${C_BCYAN}║${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}██║  ███╗███████║██╔████╔██║██║██╔██╗ ██║██║  ███╗${C_RESET} ${C_BOLD}${C_CYAN}│   DNS    │${C_RESET} ${C_BCYAN}║${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}██║   ██║██╔══██║██║╚██╔╝██║██║██║╚██╗██║██║   ██║${C_RESET} ${C_BOLD}${C_CYAN}│ SNI :443 │${C_RESET} ${C_BCYAN}║${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}╚██████╔╝██║  ██║██║ ╚═╝ ██║██║██║ ╚████║╚██████╔╝${C_RESET} ${C_BOLD}${C_CYAN}└──────────┘${C_RESET} ${C_BCYAN}║${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}   ${C_DIM}Hybrid DoH • SNI Proxy :443 • 10 GB Quota • 3X-UI RO${C_RESET}  ${C_DIM}[${rev}]${C_RESET}  ${C_BCYAN}║${C_RESET}"
-  echo "${C_BCYAN}╠══════════════════════════════════════════════════════════════════╣${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  Role: ${C_BOLD}${role_txt}${C_RESET}   |   Status: ${state_badge}"
-  if [[ -n "${extra_info}" ]]; then
-    echo "${C_BCYAN}║${C_RESET}${extra_info}"
+  if [[ "${cols}" -lt 70 ]]; then
+    echo "${C_BCYAN}=== ${C_BOLD}GamingDns${C_RESET}${C_BCYAN} [${rev}] ===${C_RESET}"
+    echo "  Role: ${C_BOLD}${role_txt}${C_RESET} | Status: ${state_badge}"
+    if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+      echo "  DoH: ${C_BCYAN}${doh_d:-off}${C_RESET} | IPs: ${C_BOLD}${ip_cnt:-0}${C_RESET}"
+    fi
+    echo "${C_DIM}----------------------------------------${C_RESET}"
+    return 0
   fi
-  echo "${C_BCYAN}╚══════════════════════════════════════════════════════════════════╝${C_RESET}"
+
+  local inner=66
+  local sep=""
+  printf -v sep '%*s' "${inner}" ''
+  sep="${sep// /═}"
+
+  local row_a_plain="  GamingDns  |  Hybrid DoH  |  SNI :443  |  10 GB  |  [${rev}]"
+  local row_a_pad=$((inner - ${#row_a_plain}))
+  [[ "${row_a_pad}" -lt 0 ]] && row_a_pad=0
+  local pad_a=""
+  printf -v pad_a '%*s' "${row_a_pad}" ''
+
+  local row_b_plain="  Role: ${role_txt}  |  Status: ${state_plain}"
+  local row_b_pad=$((inner - ${#row_b_plain}))
+  [[ "${row_b_pad}" -lt 0 ]] && row_b_pad=0
+  local pad_b=""
+  printf -v pad_b '%*s' "${row_b_pad}" ''
+
+  echo "${C_BCYAN}╔${sep}╗${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}GAMING DNS${C_RESET}  ${C_DIM}|${C_RESET}  Hybrid DoH  ${C_DIM}|${C_RESET}  SNI :443  ${C_DIM}|${C_RESET}  10 GB  ${C_DIM}|${C_RESET}  ${C_CYAN}[${rev}]${C_RESET}${pad_a}${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}╠${sep}╣${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  Role: ${C_BOLD}${role_txt}${C_RESET}  |  Status: ${state_badge}${pad_b}${C_BCYAN}║${C_RESET}"
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    local doh_show="${doh_d:-off}"
+    local ip_show="${ip_cnt:-0}"
+    local row_c_plain="  DoH: ${doh_show}  |  Registered IPs: ${ip_show}"
+    local row_c_pad=$((inner - ${#row_c_plain}))
+    [[ "${row_c_pad}" -lt 0 ]] && row_c_pad=0
+    local pad_c=""
+    printf -v pad_c '%*s' "${row_c_pad}" ''
+    echo "${C_BCYAN}║${C_RESET}  DoH: ${C_BCYAN}${doh_show}${C_RESET}  |  Registered IPs: ${C_BOLD}${ip_show}${C_RESET}${pad_c}${C_BCYAN}║${C_RESET}"
+  fi
+  echo "${C_BCYAN}╚${sep}╝${C_RESET}"
 }
 
 show_status() {

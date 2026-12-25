@@ -826,15 +826,45 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
         LOG.info("%s - %s", self.client_address[0], format % args)
 
     def _send_cors_headers(self) -> None:
-        origin = (self.server.cfg.cors_allow_origin or "").strip()
-        if not origin:
+        raw_cfg = (self.server.cfg.cors_allow_origin or "").strip()
+        allowed_set = {item.strip().rstrip("/") for item in raw_cfg.split(",") if item.strip()}
+        if "*" in allowed_set:
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "86400")
             return
-        self.send_header("Access-Control-Allow-Origin", origin)
+
+        req_origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if not req_origin:
+            return
+
+        allow_origin = ""
+        if req_origin in allowed_set:
+            allow_origin = req_origin
+        else:
+            # Allow safe same-hostname cross-port calls (e.g. https://sub.example.com:2096 -> :8787)
+            try:
+                parsed_orig = urllib.parse.urlsplit(req_origin)
+                host_hdr = (self.headers.get("Host") or "").strip()
+                parsed_host = urllib.parse.urlsplit(f"//{host_hdr}") if host_hdr else None
+                orig_scheme = (parsed_orig.scheme or "").lower()
+                orig_host = (parsed_orig.hostname or "").lower()
+                req_host = (parsed_host.hostname or "").lower() if parsed_host else ""
+                is_tls = bool(self.server.cfg.ssl_cert_file and self.server.cfg.ssl_key_file)
+                scheme_ok = (orig_scheme == "https") if is_tls else (orig_scheme in ("http", "https"))
+                if scheme_ok and orig_host and req_host and orig_host == req_host:
+                    allow_origin = req_origin
+            except Exception:
+                allow_origin = ""
+
+        if not allow_origin:
+            return
+        self.send_header("Access-Control-Allow-Origin", allow_origin)
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Max-Age", "86400")
-        if origin != "*":
-            self.send_header("Vary", "Origin")
+        self.send_header("Vary", "Origin")
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
