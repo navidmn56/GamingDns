@@ -2,14 +2,107 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/navidmn56/GamingDns.git"
+RAW_VERSION_URL="https://raw.githubusercontent.com/navidmn56/GamingDns/main/VERSION"
 SRC_DIR="/opt/gaming-dns-src"
 VELORA_DIR="/etc/3x-ui/sub_templates/velora"
 VELORA_HTML="${VELORA_DIR}/index.html"
 BACKUP_DIR="/var/backups/gaming-dns"
 LOG_DIR="/var/log/gaming-dns"
 SETUP_LOG="${LOG_DIR}/setup.log"
+STATE_META_DIR="/etc/gaming-dns"
+INSTALLED_VER_FILE="${STATE_META_DIR}/version"
+INSTALLED_REV_FILE="${STATE_META_DIR}/rev"
 XUI_DB_DEFAULT="/etc/x-ui/x-ui.db"
 UNINSTALLING=0
+
+read_repo_version() {
+  local repo_dir="${1:-}"
+  local ver=""
+  if [[ -n "${repo_dir}" && -f "${repo_dir}/VERSION" ]]; then
+    ver="$(tr -d '[:space:]' < "${repo_dir}/VERSION" 2>/dev/null || true)"
+  fi
+  if [[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "${ver}"
+  else
+    echo "0.1.0"
+  fi
+}
+
+read_repo_rev() {
+  local repo_dir="${1:-}"
+  if [[ -n "${repo_dir}" && -d "${repo_dir}/.git" ]] && command -v git >/dev/null 2>&1; then
+    git -C "${repo_dir}" rev-parse --short HEAD 2>/dev/null || echo "local"
+  else
+    echo "local"
+  fi
+}
+
+read_installed_version() {
+  if [[ -f "${INSTALLED_VER_FILE}" ]]; then
+    tr -d '[:space:]' < "${INSTALLED_VER_FILE}" 2>/dev/null || true
+  fi
+}
+
+read_installed_rev() {
+  if [[ -f "${INSTALLED_REV_FILE}" ]]; then
+    tr -d '[:space:]' < "${INSTALLED_REV_FILE}" 2>/dev/null || true
+  fi
+}
+
+fetch_remote_version() {
+  local repo_dir="${1:-}"
+  local remote=""
+  if command -v curl >/dev/null 2>&1; then
+    remote="$(curl -fsSL --max-time 3 "${RAW_VERSION_URL}" 2>/dev/null | tr -d '[:space:]' || true)"
+  fi
+  if [[ "${remote}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "${remote}"
+  else
+    read_repo_version "${repo_dir}"
+  fi
+}
+
+compare_update_state() {
+  local inst_ver="$1"
+  local latest_ver="$2"
+  local inst_rev="$3"
+  local latest_rev="$4"
+  local has_role="$5"
+  python3 - "${inst_ver}" "${latest_ver}" "${inst_rev}" "${latest_rev}" "${has_role}" <<'PYEOF'
+import re, sys
+inst_v, lat_v, inst_r, lat_r, has_role = [a.strip() for a in sys.argv[1:6]]
+if has_role != "1":
+    print("NOT_INSTALLED")
+    sys.exit(0)
+if not inst_v:
+    print("LEGACY_UNVERSIONED")
+    sys.exit(0)
+def parse_v(v):
+    return tuple(int(x) for x in v.split(".")) if re.fullmatch(r"\d+\.\d+\.\d+", v) else None
+iv, lv = parse_v(inst_v), parse_v(lat_v)
+if iv and lv and lv > iv:
+    print("NEW_VERSION")
+elif inst_r and lat_r and inst_r != "local" and lat_r != "local" and inst_r != lat_r:
+    print("NEW_PATCH")
+else:
+    print("UP_TO_DATE")
+PYEOF
+}
+
+record_installed_version() {
+  local repo_dir="${1:-}"
+  local ver rev
+  ver="$(read_repo_version "${repo_dir}")"
+  rev="$(read_repo_rev "${repo_dir}")"
+  mkdir -p "${STATE_META_DIR}"
+  printf '%s\n' "${ver}" > "${INSTALLED_VER_FILE}"
+  printf '%s\n' "${rev}" > "${INSTALLED_REV_FILE}"
+  chmod 0644 "${INSTALLED_VER_FILE}" "${INSTALLED_REV_FILE}"
+  if [[ -f "${SRC_DIR}/install.sh" ]]; then
+    chmod 0755 "${SRC_DIR}/install.sh" 2>/dev/null || true
+    ln -sf "${SRC_DIR}/install.sh" /usr/local/bin/gaming-dns 2>/dev/null || true
+  fi
+}
 
 # ANSI color palette (auto-disabled when stdout is not a TTY or NO_COLOR is set)
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
@@ -368,7 +461,8 @@ if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
   systemctl reload nginx 2>/dev/null || true
 fi
 rm -rf /opt/gaming-dns-agent /etc/gaming-dns-agent /var/lib/gaming-dns-agent /var/lib/gaming-dns-canary
-rm -rf /var/backups/gaming-dns /var/log/gaming-dns /opt/gaming-dns-src
+rm -rf /var/backups/gaming-dns /var/log/gaming-dns /opt/gaming-dns-src /etc/gaming-dns
+rm -f /usr/local/bin/gaming-dns
 EOF
   chmod 0700 /opt/gaming-dns-agent/self-uninstall.sh
 }
@@ -828,6 +922,7 @@ PYEOF
   else
     log_event "INFO" "IRAN_OK" "Iran DNS setup verified cleanly (upstream=${upstream_mode})."
   fi
+  record_installed_version "${repo_dir}"
 
   if [[ "${doh_enabled}" -eq 1 ]]; then
     python3 - "${doh_domain}" <<'PYEOF'
@@ -1093,6 +1188,7 @@ PYEOF
   install -m 0755 "${repo_dir}/backend/foreign-api/foreign_dns_api.py" /opt/gaming-dns-foreign/foreign_dns_api.py
   install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-foreign/render_dns_configs.py
   install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
+  install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-foreign/gaming_domains.txt
   install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
 
   local trust_proxy_headers="false"
@@ -1219,6 +1315,7 @@ except Exception as exc:
     print("HEALTH ERROR:", exc)
 PYEOF
   log_event "INFO" "FOREIGN_OK" "Foreign 3X-UI setup complete (host=${listen_host}:${listen_port})."
+  record_installed_version "${repo_dir}"
 
   echo "[6/6] Foreign 3X-UI setup complete!"
   if [[ "${interactive}" -eq 1 ]]; then
@@ -1441,6 +1538,7 @@ EOF
   systemctl enable --now gaming-dns-sni.service
   systemctl restart gaming-dns-sni.service
   verify_service_active "gaming-dns-sni"
+  record_installed_version "${repo_dir}"
   log_event "INFO" "SNI_OK" "SNI Proxy and 10 GB usage meter are active."
   echo "SNI Proxy + 10 GB Usage Meter is active!"
 }
@@ -1605,6 +1703,355 @@ PYEOF
   fi
 }
 
+update_service() {
+  local repo_dir="$1"
+  local has_iran=0 has_foreign=0 has_sni=0
+  local roles=()
+  if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    has_iran=1
+    roles+=("Iran DNS")
+  fi
+  if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    has_foreign=1
+    roles+=("Foreign 3X-UI")
+  fi
+  if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    has_sni=1
+    roles+=("SNI Proxy")
+  fi
+
+  if [[ "${has_iran}" -eq 0 && "${has_foreign}" -eq 0 && "${has_sni}" -eq 0 ]]; then
+    echo "${C_YELLOW}[!] No GamingDns role is installed on this server yet.${C_RESET}"
+    echo "    Run setup options 1, 2, 3, or 4 first."
+    return 0
+  fi
+
+  local role_txt=""
+  local IFS=" + "
+  role_txt="${roles[*]}"
+  unset IFS
+
+  local old_ver old_rev new_ver new_rev
+  old_ver="$(read_installed_version)"
+  old_rev="$(read_installed_rev)"
+  new_ver="$(read_repo_version "${repo_dir}")"
+  new_rev="$(read_repo_rev "${repo_dir}")"
+
+  echo ""
+  echo "${C_BCYAN}${C_BOLD}── GamingDns Smart In-Place Update ──${C_RESET}"
+  echo "  Detected Server Role: ${C_BOLD}${role_txt}${C_RESET}"
+  echo "  Version: ${C_DIM}${old_ver:-legacy} [${old_rev:-unknown}]${C_RESET}  →  ${C_GREEN}${C_BOLD}v${new_ver} [${new_rev}]${C_RESET}"
+  echo "  ${C_DIM}(Existing API_SECRET, TLS pins, ipset memberships & x-ui.db are preserved untouched.)${C_RESET}"
+  echo ""
+
+  local bak_dir
+  bak_dir="$(mktemp -d /tmp/gaming-dns-upd.XXXXXX)"
+  local sub_updated="n/a"
+
+  if [[ "${has_iran}" -eq 1 ]]; then
+    echo "${C_CYAN}[Iran DNS]${C_RESET} Updating agent, gaming domains, Unbound (serve-expired), dnsdist & Edge Nginx..."
+    local iran_env="/etc/gaming-dns-agent/config.env"
+    local sni_ip doh_domain api_secret foreign_ip
+    sni_ip="$(grep -E '^SNI_PROXY_IP=' "${iran_env}" | cut -d= -f2- | tr -d '[:space:]' || true)"
+    doh_domain="$(grep -E '^DOH_DOMAIN=' "${iran_env}" | cut -d= -f2- | tr -d '[:space:]' || true)"
+    api_secret="$(grep -E '^API_SECRET=' "${iran_env}" | cut -d= -f2- | tr -d '[:space:]' || true)"
+    foreign_ip="$(grep -E '^ALLOWED_FOREIGN_IPS=' "${iran_env}" | cut -d= -f2- | cut -d, -f1 | tr -d '[:space:]' || true)"
+    sni_ip="${sni_ip:-${foreign_ip}}"
+
+    [[ -f /etc/unbound/unbound.conf.d/gaming-dns.conf ]] && cp -a /etc/unbound/unbound.conf.d/gaming-dns.conf "${bak_dir}/unbound.conf"
+    [[ -f /etc/dnsdist/dnsdist.conf ]] && cp -a /etc/dnsdist/dnsdist.conf "${bak_dir}/dnsdist.conf"
+    [[ -f /etc/nginx/sites-available/gaming-dns-doh.conf ]] && cp -a /etc/nginx/sites-available/gaming-dns-doh.conf "${bak_dir}/nginx-doh.conf"
+
+    install -m 0755 "${repo_dir}/backend/iran-agent/iran_dns_agent.py" /opt/gaming-dns-agent/iran_dns_agent.py
+    install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-agent/render_dns_configs.py
+    install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-agent/diagnostics.py
+    install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-agent/gaming_domains.txt
+    write_iran_self_uninstall
+
+    local fwd_parsed dot_ok="0" forward_addrs=""
+    fwd_parsed="$(python3 - <<'PYEOF'
+import re
+from pathlib import Path
+p = Path("/etc/unbound/unbound.conf.d/gaming-dns.conf")
+if not p.is_file():
+    print("0"); print(""); raise SystemExit(0)
+txt = p.read_text(encoding="utf-8", errors="ignore")
+dot = "1" if re.search(r"^\s*forward-tls-upstream:\s*yes\b", txt, re.M | re.I) else "0"
+addrs = re.findall(r"^\s*forward-addr:\s*(\S+)", txt, re.M)
+print(dot)
+print(",".join(addrs))
+PYEOF
+)"
+    dot_ok="$(echo "${fwd_parsed}" | sed -n '1p')"
+    forward_addrs="$(echo "${fwd_parsed}" | sed -n '2p')"
+    if [[ -z "${forward_addrs}" ]]; then
+      local probe_json probe_parsed
+      probe_json="$(python3 "${repo_dir}/backend/iran-agent/iran_dns_agent.py" --probe-upstreams 2>/dev/null || echo '{}')"
+      probe_parsed="$(python3 - "${probe_json}" <<'PYEOF'
+import json, sys
+try:
+    d = json.loads(sys.argv[1] or "{}")
+except Exception:
+    d = {}
+print("1" if d.get("enable_dot") else "0")
+print(",".join(str(a) for a in (d.get("forward_addrs") or ["1.1.1.1", "8.8.8.8"])))
+PYEOF
+)"
+      dot_ok="$(echo "${probe_parsed}" | sed -n '1p')"
+      forward_addrs="$(echo "${probe_parsed}" | sed -n '2p')"
+    fi
+
+    python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+      --mode unbound \
+      --domains-file "${repo_dir}/backend/shared/gaming_domains.txt" \
+      --sni-ip "${sni_ip}" \
+      --enable-dot "${dot_ok}" \
+      --forward-addrs "${forward_addrs}" \
+      --output /etc/unbound/unbound.conf.d/gaming-dns.conf
+
+    local doh_enabled=0
+    local dnsdist_grp=""
+    if getent group _dnsdist >/dev/null 2>&1; then
+      dnsdist_grp="_dnsdist"
+    elif getent group dnsdist >/dev/null 2>&1; then
+      dnsdist_grp="dnsdist"
+    fi
+    if [[ -n "${doh_domain}" && -f "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" ]]; then
+      doh_enabled=1
+      mkdir -p /var/lib/gaming-dns-canary /etc/systemd/system/dnsdist.service.d /etc/letsencrypt/renewal-hooks/deploy
+      touch /var/lib/gaming-dns-canary/canary.log
+      if [[ -n "${dnsdist_grp}" ]]; then
+        chown -R "root:${dnsdist_grp}" /var/lib/gaming-dns-canary
+        chmod 0770 /var/lib/gaming-dns-canary
+        chmod 0660 /var/lib/gaming-dns-canary/canary.log
+      else
+        chmod 0750 /var/lib/gaming-dns-canary
+        chmod 0640 /var/lib/gaming-dns-canary/canary.log
+      fi
+      cat > /etc/systemd/system/dnsdist.service.d/gaming-dns.conf <<'EOF'
+[Service]
+ReadWritePaths=/var/lib/gaming-dns-canary
+EOF
+      systemctl daemon-reload
+      if [[ ! -f /etc/dnsdist/gaming-dns-state.lua ]]; then
+        printf -- "-- ver=0\nreturn { service_enabled = true, allowed_ips = {}, tokens = {} }\n" > /etc/dnsdist/gaming-dns-state.lua
+        [[ -n "${dnsdist_grp}" ]] && chown "root:${dnsdist_grp}" /etc/dnsdist/gaming-dns-state.lua
+        chmod 0640 /etc/dnsdist/gaming-dns-state.lua
+      fi
+      local edge_key=""
+      edge_key="$(python3 -c 'import hashlib,hmac,sys; print(hmac.new(sys.argv[1].encode("utf-8"), b"gaming-dns-edge", hashlib.sha256).hexdigest())' "${api_secret}")"
+      python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+        --mode nginx-doh-conf \
+        --doh-domain "${doh_domain}" \
+        --doh-cert "/etc/letsencrypt/live/${doh_domain}/fullchain.pem" \
+        --doh-key "/etc/letsencrypt/live/${doh_domain}/privkey.pem" \
+        --doh-listen-port 8053 \
+        --foreign-api-upstream "https://${foreign_ip}:8787" \
+        --edge-key "${edge_key}" \
+        --output /etc/nginx/sites-available/gaming-dns-doh.conf
+      chown root:root /etc/nginx/sites-available/gaming-dns-doh.conf
+      chmod 0600 /etc/nginx/sites-available/gaming-dns-doh.conf
+      ln -sf /etc/nginx/sites-available/gaming-dns-doh.conf /etc/nginx/sites-enabled/gaming-dns-doh.conf
+      cat > /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh <<'EOF'
+#!/usr/bin/env bash
+set -e
+systemctl reload nginx 2>/dev/null || true
+EOF
+      chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/gaming-dns-doh-reload.sh
+    fi
+
+    python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+      --mode dnsdist \
+      --doh-enabled "${doh_enabled}" \
+      --doh-domain "${doh_domain}" \
+      --doh-listen-port 8053 \
+      --state-lua-file /etc/dnsdist/gaming-dns-state.lua \
+      --canary-log-file /var/lib/gaming-dns-canary/canary.log \
+      --output /etc/dnsdist/dnsdist.conf
+    if [[ -n "${dnsdist_grp}" ]]; then
+      chown "root:${dnsdist_grp}" /etc/dnsdist/dnsdist.conf
+      chmod 0640 /etc/dnsdist/dnsdist.conf
+    else
+      chmod 0644 /etc/dnsdist/dnsdist.conf
+    fi
+
+    local chk=""
+    if ! chk="$(unbound-checkconf 2>&1)"; then
+      [[ -f "${bak_dir}/unbound.conf" ]] && cp -a "${bak_dir}/unbound.conf" /etc/unbound/unbound.conf.d/gaming-dns.conf
+      [[ -f "${bak_dir}/dnsdist.conf" ]] && cp -a "${bak_dir}/dnsdist.conf" /etc/dnsdist/dnsdist.conf
+      [[ -f "${bak_dir}/nginx-doh.conf" ]] && cp -a "${bak_dir}/nginx-doh.conf" /etc/nginx/sites-available/gaming-dns-doh.conf
+      rm -rf "${bak_dir}"
+      die_code "E_UNBOUND_CHECK" "Update rolled back (Unbound check failed): ${chk}" "Old config restored cleanly."
+    fi
+    if ! chk="$(dnsdist --check-config -C /etc/dnsdist/dnsdist.conf 2>&1)"; then
+      if ! chk="$(dnsdist --check-config 2>&1)"; then
+        [[ -f "${bak_dir}/unbound.conf" ]] && cp -a "${bak_dir}/unbound.conf" /etc/unbound/unbound.conf.d/gaming-dns.conf
+        [[ -f "${bak_dir}/dnsdist.conf" ]] && cp -a "${bak_dir}/dnsdist.conf" /etc/dnsdist/dnsdist.conf
+        [[ -f "${bak_dir}/nginx-doh.conf" ]] && cp -a "${bak_dir}/nginx-doh.conf" /etc/nginx/sites-available/gaming-dns-doh.conf
+        rm -rf "${bak_dir}"
+        die_code "E_DNSDIST_CHECK" "Update rolled back (dnsdist check failed): ${chk}" "Old config restored cleanly."
+      fi
+    fi
+    if [[ "${doh_enabled}" -eq 1 ]]; then
+      if ! chk="$(nginx -t 2>&1)"; then
+        [[ -f "${bak_dir}/unbound.conf" ]] && cp -a "${bak_dir}/unbound.conf" /etc/unbound/unbound.conf.d/gaming-dns.conf
+        [[ -f "${bak_dir}/dnsdist.conf" ]] && cp -a "${bak_dir}/dnsdist.conf" /etc/dnsdist/dnsdist.conf
+        [[ -f "${bak_dir}/nginx-doh.conf" ]] && cp -a "${bak_dir}/nginx-doh.conf" /etc/nginx/sites-available/gaming-dns-doh.conf
+        rm -rf "${bak_dir}"
+        die_code "E_NGINX_TEST" "Update rolled back (Nginx check failed): ${chk}" "Old config restored cleanly."
+      fi
+    fi
+
+    systemctl stop dnsdist 2>/dev/null || true
+    systemctl restart unbound
+    verify_service_active "unbound"
+    systemctl restart dnsdist
+    verify_service_active "dnsdist"
+    if [[ "${doh_enabled}" -eq 1 ]]; then
+      systemctl restart nginx
+      verify_service_active "nginx"
+    fi
+    systemctl restart gaming-dns-iran.service
+    verify_service_active "gaming-dns-iran"
+    echo "  ${C_GREEN}✔${C_RESET} Iran DNS updated & restarted."
+  fi
+
+  if [[ "${has_foreign}" -eq 1 ]]; then
+    echo "${C_CYAN}[Foreign 3X-UI]${C_RESET} Updating validator API, gaming domains & sub template (x-ui.db untouched)..."
+    local f_env="/etc/gaming-dns-foreign/config.env"
+    local doh_edge_dom ssl_cert_val api_port_html="" api_base_url_html=""
+    doh_edge_dom="$(grep -E '^DOH_EDGE_DOMAIN=' "${f_env}" | cut -d= -f2- | tr -d '[:space:]' || true)"
+    ssl_cert_val="$(grep -E '^SSL_CERT_FILE=' "${f_env}" | cut -d= -f2- | tr -d '[:space:]' || true)"
+    if [[ -n "${doh_edge_dom}" ]]; then
+      api_base_url_html="https://${doh_edge_dom}"
+      api_port_html=""
+    elif [[ -n "${ssl_cert_val}" ]] && grep -q '^LISTEN_HOST=0.0.0.0' "${f_env}"; then
+      api_port_html="$(grep -E '^LISTEN_PORT=' "${f_env}" | cut -d= -f2- | tr -d '[:space:]' || true)"
+    fi
+
+    [[ -f "${VELORA_HTML}" ]] && cp -a "${VELORA_HTML}" "${bak_dir}/velora_index.html"
+    install -m 0755 "${repo_dir}/backend/foreign-api/foreign_dns_api.py" /opt/gaming-dns-foreign/foreign_dns_api.py
+    install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-foreign/render_dns_configs.py
+    install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
+    install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-foreign/gaming_domains.txt
+    install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
+
+    mkdir -p "${VELORA_DIR}" "${BACKUP_DIR}"
+    if ! (
+      python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+        --mode disable-html \
+        --input "${repo_dir}/index.html" \
+        --output "${BACKUP_DIR}/velora_index.nodns.html" &&
+      python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+        --mode enable-html \
+        --input "${repo_dir}/index.html" \
+        --api-port "${api_port_html}" \
+        --api-base-url "${api_base_url_html}" \
+        --output "${VELORA_HTML}"
+    ); then
+      [[ -f "${bak_dir}/velora_index.html" ]] && cp -a "${bak_dir}/velora_index.html" "${VELORA_HTML}"
+      rm -rf "${bak_dir}"
+      die_code "E_HTML_UPDATE" "Failed rendering updated subscription template; previous template restored."
+    fi
+    chmod 0644 "${VELORA_HTML}"
+    if [[ -f /etc/nginx/snippets/gaming-dns-api.conf && -f "${repo_dir}/backend/foreign-api/nginx-snippet.conf" ]]; then
+      install -m 0644 "${repo_dir}/backend/foreign-api/nginx-snippet.conf" /etc/nginx/snippets/gaming-dns-api.conf
+    fi
+    sub_updated="UPDATED (v${new_ver} / ${new_rev})"
+    systemctl restart gaming-dns-foreign.service
+    verify_service_active "gaming-dns-foreign"
+    echo "  ${C_GREEN}✔${C_RESET} Foreign API & sub page (${VELORA_HTML}) updated."
+  fi
+
+  if [[ "${has_sni}" -eq 1 ]]; then
+    echo "${C_CYAN}[SNI Proxy]${C_RESET} Updating stream map, tcp_nodelay/resolver tuning & usage meter..."
+    [[ -f /etc/nginx/sni-domains.map ]] && cp -a /etc/nginx/sni-domains.map "${bak_dir}/sni-domains.map"
+    [[ -f /etc/nginx/nginx.conf ]] && cp -a /etc/nginx/nginx.conf "${bak_dir}/nginx.conf"
+
+    install -m 0755 "${repo_dir}/backend/sni-agent/sni_usage_agent.py" /opt/gaming-dns-sni/sni_usage_agent.py
+    install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-sni/diagnostics.py
+
+    python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+      --mode nginx-map \
+      --domains-file "${repo_dir}/backend/shared/gaming_domains.txt" \
+      --output /etc/nginx/sni-domains.map
+    python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
+      --mode nginx-stream-conf \
+      --map-file /etc/nginx/sni-domains.map \
+      --usage-log /var/log/nginx/sni-usage.log \
+      --output /etc/nginx/nginx.conf
+
+    local sni_chk=""
+    if ! sni_chk="$(nginx -t 2>&1)"; then
+      [[ -f "${bak_dir}/sni-domains.map" ]] && cp -a "${bak_dir}/sni-domains.map" /etc/nginx/sni-domains.map
+      [[ -f "${bak_dir}/nginx.conf" ]] && cp -a "${bak_dir}/nginx.conf" /etc/nginx/nginx.conf
+      rm -rf "${bak_dir}"
+      die_code "E_NGINX_TEST" "Update rolled back (SNI Nginx check failed): ${sni_chk}" "Old SNI config restored cleanly."
+    fi
+    systemctl restart nginx
+    verify_service_active "nginx"
+    systemctl restart gaming-dns-sni.service
+    verify_service_active "gaming-dns-sni"
+    echo "  ${C_GREEN}✔${C_RESET} SNI Proxy & 10 GB usage meter updated."
+  fi
+
+  rm -rf "${bak_dir}"
+  record_installed_version "${repo_dir}"
+  log_event "INFO" "UPDATE_OK" "Updated role='${role_txt}' from ${old_ver:-legacy}/${old_rev:-?} to v${new_ver}/${new_rev}"
+
+  echo ""
+  echo "${C_BCYAN}${C_BOLD}── Post-Update Full Health Verification ──${C_RESET}"
+  local diag_py=""
+  local test_rc=0
+  if diag_py="$(find_diagnostics_py "${repo_dir}")" && command -v python3 >/dev/null 2>&1; then
+    python3 "${diag_py}" --mode status || true
+    echo ""
+    local t_iran="" t_foreign="" t_sni="" t_doh="" det_ip=""
+    det_ip="$(detect_public_ip || true)"
+    if [[ "${has_iran}" -eq 1 ]]; then
+      t_iran="${det_ip}"
+      t_sni="$(grep -E '^SNI_PROXY_IP=' /etc/gaming-dns-agent/config.env | cut -d= -f2- | tr -d '[:space:]' || true)"
+      t_doh="$(grep -E '^DOH_DOMAIN=' /etc/gaming-dns-agent/config.env | cut -d= -f2- | tr -d '[:space:]' || true)"
+      t_foreign="$(grep -E '^ALLOWED_FOREIGN_IPS=' /etc/gaming-dns-agent/config.env | cut -d= -f2- | cut -d, -f1 | tr -d '[:space:]' || true)"
+    fi
+    if [[ "${has_foreign}" -eq 1 ]]; then
+      t_iran="${t_iran:-$(grep -E '^DNS_PRIMARY_IP=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- | tr -d '[:space:]' || true)}"
+      t_foreign="${t_foreign:-$(grep -E '^SERVER_PUBLIC_IP=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- | tr -d '[:space:]' || true)}"
+      t_sni="${t_sni:-$(grep -E '^KNOWN_VPN_IPS=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- | cut -d, -f1 | tr -d '[:space:]' || true)}"
+      t_doh="${t_doh:-$(grep -E '^DOH_EDGE_DOMAIN=' /etc/gaming-dns-foreign/config.env | cut -d= -f2- | tr -d '[:space:]' || true)}"
+    fi
+    if [[ "${has_sni}" -eq 1 ]]; then
+      t_sni="${t_sni:-${det_ip}}"
+      local s_url=""
+      s_url="$(grep -E '^IRAN_AGENT_URL=' /etc/gaming-dns-sni/config.env | cut -d= -f2- | tr -d '[:space:]' || true)"
+      if [[ -z "${t_iran}" && -n "${s_url}" ]]; then
+        t_iran="$(python3 -c "import sys,urllib.parse; print(urllib.parse.urlsplit(sys.argv[1]).hostname or '')" "${s_url}" 2>/dev/null || true)"
+      fi
+    fi
+    if [[ -n "${t_iran}" && -n "${t_foreign}" && -n "${t_sni}" ]]; then
+      if python3 "${diag_py}" --mode test-3server --iran-ip "${t_iran}" --foreign-ip "${t_foreign}" --sni-ip "${t_sni}" --doh-domain "${t_doh}"; then
+        test_rc=0
+      else
+        test_rc=$?
+      fi
+    else
+      echo "${C_DIM}(Tip: run option 6 to execute the full cross-server ping/games test with all server IPs.)${C_RESET}"
+    fi
+  fi
+
+  local health_badge="${C_GREEN}${C_BOLD}ALL HEALTHY${C_RESET}"
+  [[ "${test_rc}" -ne 0 ]] && health_badge="${C_YELLOW}${C_BOLD}CHECK REPORT ABOVE${C_RESET}"
+  echo ""
+  echo "════════════════════════════════════════════════════════════"
+  echo "  ${C_GREEN}${C_BOLD}✔ Update Summary${C_RESET}"
+  echo "  Server Role  : ${C_BOLD}${role_txt}${C_RESET}"
+  echo "  Version      : ${old_ver:-legacy} [${old_rev:-?}] → v${new_ver} [${new_rev}]"
+  echo "  Sub Template : ${sub_updated}"
+  echo "  Health Check : ${health_badge}"
+  echo "  Shortcut     : Run ${C_BCYAN}gaming-dns${C_RESET} anytime to open this panel"
+  echo "════════════════════════════════════════════════════════════"
+}
+
 uninstall_service() {
   local both="${1:-0}"
   UNINSTALLING=1
@@ -1712,8 +2159,9 @@ uninstall_service() {
     echo "${C_GREEN}[+]${C_RESET} SNI Proxy & usage meter removed completely."
   fi
 
-  # Final spotless wipe of all GamingDns backups, logs, and synced source cache
-  rm -rf "${BACKUP_DIR}" "${LOG_DIR}" "${SRC_DIR}"
+  # Final spotless wipe of all GamingDns backups, logs, version metadata, and synced source cache
+  rm -rf "${BACKUP_DIR}" "${LOG_DIR}" "${SRC_DIR}" "${STATE_META_DIR}"
+  rm -f /usr/local/bin/gaming-dns
   echo "${C_GREEN}${C_BOLD}✔ Uninstall complete — server cleaned.${C_RESET}"
 }
 
@@ -1779,28 +2227,58 @@ term_cols() {
 
 print_banner() {
   local repo_dir="${1:-}"
-  local rev="main"
-  if [[ -d "${repo_dir}/.git" ]] && command -v git >/dev/null 2>&1; then
-    rev="$(git -C "${repo_dir}" rev-parse --short HEAD 2>/dev/null || echo "main")"
-  fi
+  local repo_ver latest_ver rev inst_ver inst_rev has_any="0"
+  repo_ver="$(read_repo_version "${repo_dir}")"
+  latest_ver="$(fetch_remote_version "${repo_dir}")"
+  rev="$(read_repo_rev "${repo_dir}")"
+  inst_ver="$(read_installed_version)"
+  inst_rev="$(read_installed_rev)"
 
   local roles=()
   local running=0 total=0
   if [[ -f /etc/gaming-dns-agent/config.env ]]; then
+    has_any="1"
     roles+=("Iran DNS")
     total=$((total + 1))
     systemctl is-active --quiet gaming-dns-iran 2>/dev/null && running=$((running + 1))
   fi
   if [[ -f /etc/gaming-dns-foreign/config.env ]]; then
+    has_any="1"
     roles+=("Foreign 3X-UI")
     total=$((total + 1))
     systemctl is-active --quiet gaming-dns-foreign 2>/dev/null && running=$((running + 1))
   fi
   if [[ -f /etc/gaming-dns-sni/config.env ]]; then
+    has_any="1"
     roles+=("SNI Proxy")
     total=$((total + 1))
     systemctl is-active --quiet gaming-dns-sni 2>/dev/null && running=$((running + 1))
   fi
+
+  UPDATE_STATE="$(compare_update_state "${inst_ver}" "${latest_ver}" "${inst_rev}" "${rev}" "${has_any}")"
+  local upd_plain="" upd_badge=""
+  case "${UPDATE_STATE}" in
+    NEW_VERSION)
+      upd_plain="UPDATE AVAILABLE: v${inst_ver} -> v${latest_ver} (Option 5)"
+      upd_badge="${C_YELLOW}${C_BOLD}UPDATE AVAILABLE: v${inst_ver} -> v${latest_ver} (Option 5)${C_RESET}"
+      ;;
+    LEGACY_UNVERSIONED)
+      upd_plain="UPDATE AVAILABLE: legacy -> v${latest_ver} (Option 5)"
+      upd_badge="${C_YELLOW}${C_BOLD}UPDATE AVAILABLE: legacy -> v${latest_ver} (Option 5)${C_RESET}"
+      ;;
+    NEW_PATCH)
+      upd_plain="New update ready (${inst_rev} -> ${rev}) (Option 5)"
+      upd_badge="${C_BCYAN}${C_BOLD}New update ready (${inst_rev} -> ${rev}) (Option 5)${C_RESET}"
+      ;;
+    UP_TO_DATE)
+      upd_plain="Up to date (v${inst_ver})"
+      upd_badge="${C_GREEN}Up to date (v${inst_ver})${C_RESET}"
+      ;;
+    *)
+      upd_plain="Latest GitHub release: v${latest_ver}"
+      upd_badge="${C_DIM}Latest GitHub release: v${latest_ver}${C_RESET}"
+      ;;
+  esac
 
   local role_txt="Not Installed"
   local state_plain="READY TO SETUP"
@@ -1808,6 +2286,7 @@ print_banner() {
   if [[ "${#roles[@]}" -gt 0 ]]; then
     local IFS=" + "
     role_txt="${roles[*]}"
+    unset IFS
     if [[ "${running}" -eq "${total}" ]]; then
       state_plain="RUNNING"
       state_badge="${C_GREEN}${C_BOLD}RUNNING${C_RESET}"
@@ -1832,8 +2311,9 @@ print_banner() {
   cols="$(term_cols)"
   echo ""
   if [[ "${cols}" -lt 70 ]]; then
-    echo "${C_BCYAN}=== ${C_BOLD}GamingDns${C_RESET}${C_BCYAN} [${rev}] ===${C_RESET}"
-    echo "  Role: ${C_BOLD}${role_txt}${C_RESET} | Status: ${state_badge}"
+    echo "${C_BCYAN}=== ${C_BOLD}GamingDns v${repo_ver}${C_RESET}${C_BCYAN} [${rev}] ===${C_RESET}"
+    echo "  Server: ${C_BOLD}${role_txt}${C_RESET} | Status: ${state_badge}"
+    echo "  ${upd_badge}"
     if [[ -f /etc/gaming-dns-agent/config.env ]]; then
       echo "  DoH: ${C_BCYAN}${doh_d:-off}${C_RESET} | IPs: ${C_BOLD}${ip_cnt:-0}${C_RESET}"
     fi
@@ -1846,22 +2326,29 @@ print_banner() {
   printf -v sep '%*s' "${inner}" ''
   sep="${sep// /═}"
 
-  local row_a_plain="  GamingDns  |  Hybrid DoH  |  SNI :443  |  10 GB  |  [${rev}]"
+  local row_a_plain="  GAMING DNS v${repo_ver}  |  Hybrid DoH  |  SNI :443  |  [${rev}]"
   local row_a_pad=$((inner - ${#row_a_plain}))
   [[ "${row_a_pad}" -lt 0 ]] && row_a_pad=0
   local pad_a=""
   printf -v pad_a '%*s' "${row_a_pad}" ''
 
-  local row_b_plain="  Role: ${role_txt}  |  Status: ${state_plain}"
+  local row_b_plain="  Server: ${role_txt}  |  Status: ${state_plain}"
   local row_b_pad=$((inner - ${#row_b_plain}))
   [[ "${row_b_pad}" -lt 0 ]] && row_b_pad=0
   local pad_b=""
   printf -v pad_b '%*s' "${row_b_pad}" ''
 
+  local row_u_plain="  ${upd_plain}"
+  local row_u_pad=$((inner - ${#row_u_plain}))
+  [[ "${row_u_pad}" -lt 0 ]] && row_u_pad=0
+  local pad_u=""
+  printf -v pad_u '%*s' "${row_u_pad}" ''
+
   echo "${C_BCYAN}╔${sep}╗${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}GAMING DNS${C_RESET}  ${C_DIM}|${C_RESET}  Hybrid DoH  ${C_DIM}|${C_RESET}  SNI :443  ${C_DIM}|${C_RESET}  10 GB  ${C_DIM}|${C_RESET}  ${C_CYAN}[${rev}]${C_RESET}${pad_a}${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${C_BOLD}${C_GREEN}GAMING DNS v${repo_ver}${C_RESET}  ${C_DIM}|${C_RESET}  Hybrid DoH  ${C_DIM}|${C_RESET}  SNI :443  ${C_DIM}|${C_RESET}  ${C_CYAN}[${rev}]${C_RESET}${pad_a}${C_BCYAN}║${C_RESET}"
   echo "${C_BCYAN}╠${sep}╣${C_RESET}"
-  echo "${C_BCYAN}║${C_RESET}  Role: ${C_BOLD}${role_txt}${C_RESET}  |  Status: ${state_badge}${pad_b}${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  Server: ${C_BOLD}${role_txt}${C_RESET}  |  Status: ${state_badge}${pad_b}${C_BCYAN}║${C_RESET}"
+  echo "${C_BCYAN}║${C_RESET}  ${upd_badge}${pad_u}${C_BCYAN}║${C_RESET}"
   if [[ -f /etc/gaming-dns-agent/config.env ]]; then
     local doh_show="${doh_d:-off}"
     local ip_show="${ip_cnt:-0}"
@@ -1927,6 +2414,8 @@ main() {
       --setup-foreign-sni) action="foreign_sni"; token="${2:-}"; shift 2 ;;
       --setup-foreign)     action="foreign"; token="${2:-}"; shift 2 ;;
       --setup-sni)         action="sni"; token="${2:-}"; shift 2 ;;
+      --update)             action="update"; shift ;;
+      --version|-v)         echo "GamingDns v$(read_repo_version "${repo_dir}") [$(read_repo_rev "${repo_dir}")]"; exit 0 ;;
       --disable)            action="disable"; shift ;;
       --enable)             action="enable"; shift ;;
       --uninstall)          action="uninstall"; shift ;;
@@ -1942,8 +2431,10 @@ Usage: sudo bash install.sh [option]
   --setup-foreign-sni <TOKEN>   Combined 2-Server setup (Foreign 3X-UI + SNI on 1 server)
   --setup-foreign <TOKEN>       Configure Foreign 3X-UI server only from pairing token
   --setup-sni <TOKEN>           Configure SNI Proxy only (:443 + 10GB meter)
+  --update                      Smart in-place update from GitHub + auto health check
+  --version | -v                Show GamingDns version
   --test | --test-3server       Run live 2-server / 3-server connection, ping, games & metering test
-  --status                      Services, ports, DNS health, 3X-UI read-only & recent errors
+  --status                      Services, ports, DNS health, 3X-UI read-only & VPN conflict check
   --logs                        View redacted setup log & recent service journal entries
   --disable                     Pause service temporarily (keep config & hide DNS card)
   --enable                      Resume service & re-show DNS card
@@ -1956,7 +2447,15 @@ EOF
   done
 
   if [[ -z "${action}" ]]; then
+    if [[ -t 1 ]]; then
+      clear 2>/dev/null || printf '\033[2J\033[H'
+    fi
+    UPDATE_STATE=""
     print_banner "${repo_dir}"
+    local upd_tag=""
+    if [[ "${UPDATE_STATE}" == "NEW_VERSION" || "${UPDATE_STATE}" == "LEGACY_UNVERSIONED" || "${UPDATE_STATE}" == "NEW_PATCH" ]]; then
+      upd_tag=" ${C_YELLOW}${C_BOLD}[UPDATE]${C_RESET}"
+    fi
     echo ""
     echo "  ${C_BCYAN}${C_BOLD}Setup (2-Server: 1 → 2  |  3-Server: 1 → 3 → 4)${C_RESET}"
     echo "    ${C_GREEN}1)${C_RESET} Setup Iran DNS Server            ${C_DIM}(DNS :53 + DoH/Edge :443 + Firewall)${C_RESET}"
@@ -1964,15 +2463,16 @@ EOF
     echo "    ${C_GREEN}3)${C_RESET} Setup Foreign 3X-UI Server Only  ${C_DIM}(3-Server Mode: Panel Separate)${C_RESET}"
     echo "    ${C_GREEN}4)${C_RESET} Setup Destination SNI Proxy Only ${C_DIM}(3-Server Mode: SNI Separate)${C_RESET}"
     echo ""
-    echo "  ${C_BCYAN}${C_BOLD}Diagnostics & Live Testing${C_RESET}"
-    echo "    ${C_CYAN}5)${C_RESET} Full Connection & Ping Test      ${C_DIM}(2-Server / 3-Server Auto-Detect)${C_RESET}"
-    echo "    ${C_CYAN}6)${C_RESET} Local Status & DNS Health        ${C_DIM}(Services, Ports, ipset & DB Check)${C_RESET}"
-    echo "    ${C_CYAN}7)${C_RESET} View Logs & Error Details        ${C_DIM}(Redacted Setup & Service Logs)${C_RESET}"
+    echo "  ${C_BCYAN}${C_BOLD}Maintenance & Diagnostics${C_RESET}"
+    echo "    ${C_MAGENTA}5)${C_RESET} Update to Latest Version${upd_tag}         ${C_DIM}(GitHub In-Place + Auto Health Check)${C_RESET}"
+    echo "    ${C_CYAN}6)${C_RESET} Full Connection & Ping Test      ${C_DIM}(2-Server / 3-Server Auto-Detect)${C_RESET}"
+    echo "    ${C_CYAN}7)${C_RESET} Local Status & DNS Health        ${C_DIM}(Services, Ports, ipset & VPN Check)${C_RESET}"
+    echo "    ${C_CYAN}8)${C_RESET} View Logs & Error Details        ${C_DIM}(Redacted Setup & Service Logs)${C_RESET}"
     echo ""
     echo "  ${C_BCYAN}${C_BOLD}Service Control & Removal${C_RESET}"
-    echo "    ${C_YELLOW}8)${C_RESET} Pause Service Temporarily        ${C_DIM}(Stop DNS & Hide Card — Keep Config)${C_RESET}"
-    echo "    ${C_YELLOW}9)${C_RESET} Resume Service                   ${C_DIM}(Restart Services & Show Card)${C_RESET}"
-    echo "    ${C_RED}10)${C_RESET} Complete Uninstall              ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
+    echo "    ${C_YELLOW}9)${C_RESET} Pause Service Temporarily        ${C_DIM}(Stop DNS & Hide Card — Keep Config)${C_RESET}"
+    echo "    ${C_YELLOW}10)${C_RESET} Resume Service                  ${C_DIM}(Restart Services & Show Card)${C_RESET}"
+    echo "    ${C_RED}11)${C_RESET} Complete Uninstall              ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
     echo ""
     echo "    ${C_DIM}0) Exit${C_RESET}"
     echo "  ${C_DIM}────────────────────────────────────────────────────────────────${C_RESET}"
@@ -1982,12 +2482,13 @@ EOF
       2)  action="foreign_sni" ;;
       3)  action="foreign" ;;
       4)  action="sni" ;;
-      5)  action="test" ;;
-      6)  action="status" ;;
-      7)  action="logs" ;;
-      8)  action="disable" ;;
-      9)  action="enable" ;;
-      10) action="uninstall" ;;
+      5)  action="update" ;;
+      6)  action="test" ;;
+      7)  action="status" ;;
+      8)  action="logs" ;;
+      9)  action="disable" ;;
+      10) action="enable" ;;
+      11) action="uninstall" ;;
       0)  exit 0 ;;
       *)  echo "${C_RED}Invalid option!${C_RESET}"; exit 1 ;;
     esac
@@ -1998,6 +2499,7 @@ EOF
     foreign_sni) setup_foreign_sni "${repo_dir}" "${token}" ;;
     foreign)     setup_foreign "${repo_dir}" "${token}" ;;
     sni)         setup_sni "${repo_dir}" "${token}" ;;
+    update)      update_service "${repo_dir}" ;;
     test)        run_3server_test "${repo_dir}" ;;
     status)      show_status "${repo_dir}" ;;
     logs)        show_logs "${repo_dir}" ;;

@@ -314,6 +314,125 @@ def _read_env(path: Path) -> dict[str, str]:
     return vals
 
 
+def _find_domains_file(domains_file: str = "") -> Path | None:
+    if domains_file:
+        p = Path(domains_file)
+        return p if p.is_file() else None
+    candidates = (
+        Path("/opt/gaming-dns-foreign/gaming_domains.txt"),
+        Path("/opt/gaming-dns-agent/gaming_domains.txt"),
+        Path("/opt/gaming-dns-src/backend/shared/gaming_domains.txt"),
+        Path(__file__).resolve().parent / "gaming_domains.txt",
+    )
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _load_domains_lists(domains_path: Path) -> tuple[set[str], set[str]]:
+    redirected: set[str] = set()
+    direct: set[str] = set()
+    for raw_line in domains_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw_line.split("#", 1)[0].strip().lower()
+        if not line:
+            continue
+        if line.startswith("@direct"):
+            parts = line.split(None, 1)
+            if len(parts) == 2:
+                dom = parts[1].strip().lstrip(".").rstrip(".")
+                if dom:
+                    direct.add(dom)
+        else:
+            dom = line.lstrip(".").rstrip(".")
+            if dom:
+                redirected.add(dom)
+    return redirected, direct
+
+
+def _matches_domain_suffix(host: str, zone: str) -> bool:
+    return host == zone or host.endswith("." + zone)
+
+
+def check_xui_vpn_sni_conflicts(
+    db_path: str = XUI_DB_DEFAULT,
+    domains_file: str = "",
+) -> dict[str, Any]:
+    """Read-only check whether any 3X-UI inbound REALITY/TLS SNI overlaps redirected gaming domains."""
+    dom_path = _find_domains_file(domains_file)
+    if dom_path is None:
+        return {"ok": True, "checked_snis": 0, "conflicts": [], "domains_file": ""}
+    redirected, direct = _load_domains_lists(dom_path)
+    p = Path(db_path)
+    if not p.is_file():
+        return {"ok": True, "checked_snis": 0, "conflicts": [], "domains_file": str(dom_path)}
+
+    conflicts: list[dict[str, Any]] = []
+    checked_snis: set[str] = set()
+    seen_conflict: set[tuple[Any, str, str]] = set()
+    try:
+        conn = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0)
+        try:
+            conn.execute("PRAGMA query_only = ON;")
+            tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
+            if "inbounds" not in tables:
+                return {"ok": True, "checked_snis": 0, "conflicts": [], "domains_file": str(dom_path)}
+            rows = conn.execute("SELECT id, stream_settings FROM inbounds;").fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return {"ok": True, "checked_snis": 0, "conflicts": [], "domains_file": str(dom_path)}
+
+    for ib_id, raw_ss in rows:
+        if not raw_ss:
+            continue
+        try:
+            ss = json.loads(raw_ss) if isinstance(raw_ss, str) else {}
+        except Exception:
+            continue
+        if not isinstance(ss, dict):
+            continue
+        cand_hosts: list[str] = []
+        reality = ss.get("realitySettings")
+        if isinstance(reality, dict):
+            s_names = reality.get("serverNames")
+            if isinstance(s_names, list):
+                cand_hosts.extend(str(s) for s in s_names if s)
+            for dk in ("dest", "target"):
+                dv = reality.get(dk)
+                if isinstance(dv, str) and dv.strip():
+                    host_part = dv.strip().split(":", 1)[0].strip()
+                    if host_part and not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host_part):
+                        cand_hosts.append(host_part)
+        tls_cfg = ss.get("tlsSettings")
+        if isinstance(tls_cfg, dict):
+            sn = tls_cfg.get("serverName")
+            if isinstance(sn, str) and sn.strip():
+                cand_hosts.append(sn.strip())
+
+        for raw_host in cand_hosts:
+            host = raw_host.strip().lower().lstrip("*.").rstrip(".")
+            if not host or "." not in host:
+                continue
+            checked_snis.add(host)
+            if any(_matches_domain_suffix(host, d) for d in direct):
+                continue
+            for zone in sorted(redirected):
+                if _matches_domain_suffix(host, zone):
+                    key = (ib_id, host, zone)
+                    if key not in seen_conflict:
+                        seen_conflict.add(key)
+                        conflicts.append({"inbound_id": ib_id, "sni": host, "matched_domain": zone})
+                    break
+
+    return {
+        "ok": len(conflicts) == 0,
+        "checked_snis": len(checked_snis),
+        "conflicts": conflicts,
+        "domains_file": str(dom_path),
+    }
+
+
 def diagnose_foreign_health(config_file: str = "/etc/gaming-dns-foreign/config.env") -> dict[str, Any]:
     cfg_path = Path(config_file)
     if not cfg_path.is_file():
@@ -423,6 +542,13 @@ def print_status_report() -> int:
         else:
             print(f"  [{xui['code']}] {xui['message']} Hint: {xui['hint']}")
         print(f"  template: {'PRESENT' if Path(VELORA_HTML).is_file() else 'MISSING'} ({VELORA_HTML})")
+        vpn_chk = check_xui_vpn_sni_conflicts(XUI_DB_DEFAULT)
+        if vpn_chk["ok"]:
+            print(f"  vpn_sni_conflicts: NONE (0 overlaps across {vpn_chk['checked_snis']} SNI(s))")
+        else:
+            print(f"  [WARN] vpn_sni_conflicts: {len(vpn_chk['conflicts'])} overlap(s) with GamingDns domains!")
+            for item in vpn_chk["conflicts"]:
+                print(f"    - inbound={item['inbound_id']} sni={item['sni']} overlaps '{item['matched_domain']}'")
         if Path("/etc/gaming-dns-foreign/config.env").is_file():
             f_res = diagnose_foreign_health()
             print(f"  iran_agent: {'OK' if f_res.get('iran_ok') else 'FAIL'}")

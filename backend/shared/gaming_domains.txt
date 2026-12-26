@@ -10,7 +10,11 @@
 
 # --- Direct Bypass for Heavy Unsanctioned Download CDNs ---
 @direct dl.playstation.net
+@direct gst.prod.dl.playstation.net
+@direct gs2.ww.prod.dl.playstation.net
 @direct steamcontent.com
+@direct cdn.cloudflare.steamstatic.com
+@direct shared.fastly.steamstatic.com
 @direct assets1.xboxlive.com
 @direct assets2.xboxlive.com
 @direct dlassets.xboxlive.com
@@ -19,7 +23,20 @@
 @direct epicgames-download1.akamaized.net
 @direct fastly-download.epicgames.com
 @direct cloudfront-download.epicgames.com
+@direct download.epicgames.com
+@direct download2.epicgames.com
+@direct download3.epicgames.com
+@direct download4.epicgames.com
 @direct blzddist1-a.akamaihd.net
+@direct download.battle.net
+@direct level3.blizzard.com
+@direct eaassets-a.akamaihd.net
+@direct origin-a.akamaihd.net
+@direct dl.ubisoft.com
+@direct cdn.ubisoft.com
+@direct download.nvidia.com
+@direct us.download.nvidia.com
+@direct international.download.nvidia.com
 
 # --- Steam / Valve (CS2, Dota 2, Steam Store & Community APIs) ---
 steampowered.com
@@ -197,18 +214,67 @@ efootball.konami.net
 take2games.com
 2k.com
 nba2k.com
+dota2.com
+warcraft.com
+worldofwarcraft.com
+kurogames.com
+kurogame.com
+nikke-en.com
+brawlhalla.com
+smitegame.com
+hirezstudios.com
+paladins.com
+runescape.com
+jagex.com
+eveonline.com
+ccpgames.com
+elderscrollsonline.com
+bethesda.net
+zenimax.com
+blackdesertonline.com
+pearlabyss.com
+playlostark.com
+throneandliberty.com
+newworld.com
+amazongames.com
+arrowheadgamestudios.com
+pocketpair.jp
+larian.com
+cdprojektred.com
+cyberpunk.net
+nexon.com
+nexon.net
+thefirstdescendant.com
+ncsoft.com
+smilegate.com
+onstove.com
+grindinggear.com
+moonton.com
+mobilelegends.com
+scopely.com
+nianticlabs.com
+pokemongo.com
+nintendo.com
+nintendo.net
+eslgaming.com
+esea.net
+humblebundle.com
+medal.tv
 
 # --- Geo-Sanctioned (403) Developer & Gaming Companion Services ---
+# Note: broad corporate roots commonly used as REALITY SNI camouflage
+# (nvidia.com, amd.com, intel.com, oracle.com, adobe.com) are intentionally
+# excluded to prevent VPN conflicts and driver/HTTP-80 download timeouts.
 docker.io
 docker.com
 gitlab.com
 jetbrains.com
 unity.com
 unity3d.com
-nvidia.com
 geforce.com
-amd.com
-intel.com
+gfe.nvidia.com
+nvgs.nvidia.com
+nvidiagrid.net
 npmjs.org
 pypi.org
 ghcr.io
@@ -218,5 +284,3 @@ hashicorp.com
 atlassian.com
 figma.com
 notion.so
-adobe.com
-oracle.com

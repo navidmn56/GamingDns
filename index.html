@@ -4526,83 +4526,6 @@
     }
 
     /* ============================================================
-       PC CUSTOM PHYSICS CURSOR (PURPLE BALL, SQUASH & STRETCH)
-       ============================================================ */
-    .custom-physics-cursor {
-      display: none;
-      position: fixed;
-      inset: 0;
-      width: 0;
-      height: 0;
-      overflow: hidden;
-      pointer-events: none;
-      z-index: 99999999;
-    }
-
-    @media (pointer: fine) and (min-width: 769px) {
-      body.has-custom-cursor,
-      body.has-custom-cursor * {
-        cursor: none !important;
-      }
-
-      .custom-physics-cursor {
-        display: block;
-        position: fixed;
-        inset: 0;
-        width: 100vw;
-        height: 100vh;
-        overflow: hidden;
-        pointer-events: none;
-        z-index: 99999999;
-        opacity: 0;
-        transition: opacity 0.22s ease;
-      }
-
-      .cursor-ball {
-        position: absolute;
-        top: -11px;
-        left: -11px;
-        width: 22px;
-        height: 22px;
-        border-radius: 50%;
-        /* 3D Glossy Sphere Purple Gradient with Specular Light */
-        background: radial-gradient(circle at 35% 32%, #ffffff 0%, #e9d5ff 22%, #a855f7 55%, #7c3aed 80%, #581c87 100%);
-        box-shadow: 
-          0 0 14px rgba(168, 85, 247, 0.8),
-          0 0 28px rgba(147, 51, 234, 0.45),
-          inset 0 -2px 5px rgba(49, 10, 82, 0.7),
-          inset 0 2px 4px rgba(255, 255, 255, 0.7);
-        transform-origin: center center;
-        will-change: transform;
-        transition: background 0.2s ease, box-shadow 0.2s ease, border-radius 0.2s ease, width 0.2s ease, height 0.2s ease;
-      }
-
-      /* Text Mode: Vertical Glowing Purple Pill / Caret */
-      .custom-physics-cursor.mode-text .cursor-ball {
-        width: 14px;
-        height: 24px;
-        top: -12px;
-        left: -7px;
-        background: linear-gradient(180deg, #d8b4fe 0%, #a855f7 50%, #7c3aed 100%);
-        border-radius: 5px;
-        box-shadow: 
-          0 0 12px rgba(168, 85, 247, 0.9),
-          0 0 24px rgba(192, 132, 252, 0.6),
-          inset 0 0 3px #ffffff;
-      }
-
-      /* Interactive Hover Mode: Glowing Lens / Ring */
-      .custom-physics-cursor.mode-interactive .cursor-ball {
-        background: radial-gradient(circle at 50% 50%, rgba(168, 85, 247, 0.35) 0%, rgba(124, 58, 237, 0.2) 70%, rgba(88, 28, 135, 0.5) 100%);
-        border: 2px solid rgba(233, 213, 255, 0.9);
-        box-shadow: 
-          0 0 20px rgba(168, 85, 247, 0.85),
-          0 0 35px rgba(139, 92, 246, 0.5),
-          inset 0 0 10px rgba(168, 85, 247, 0.4);
-      }
-    }
-
-    /* ============================================================
        SMART SUBSCRIPTION ALERT BANNER
        ============================================================ */
     .ticket-alert-banner {
@@ -6505,6 +6428,24 @@
     .dns-live-bar-btn.is-icon {
       padding: 0.36rem 0.48rem;
       background: transparent;
+    }
+
+    @media (min-width: 769px) {
+      .dns-live-bottom-bar {
+        left: auto;
+        right: 20px;
+        bottom: 20px;
+        transform: none;
+        width: auto;
+        max-width: 350px;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.45rem;
+        padding: 0.65rem 0.8rem;
+      }
+      .dns-live-bar-actions {
+        justify-content: flex-end;
+      }
     }
 
     @media (max-width: 520px) {
@@ -10960,167 +10901,6 @@
 
       highlightUserOSApp();
       document.documentElement.classList.remove('i18n-loading');
-
-      // ============================================================
-      // PC CUSTOM PHYSICS CURSOR (PURPLE BALL, SQUASH & STRETCH)
-      // ============================================================
-      (function initPhysicsCursor() {
-        // Only run on PC with fine pointer (mouse), not touch devices
-        const isFinePointer = window.matchMedia('(pointer: fine)').matches && !('ontouchstart' in window);
-        if (!isFinePointer) return;
-
-        const cursorContainer = document.createElement('div');
-        cursorContainer.className = 'custom-physics-cursor';
-        cursorContainer.id = 'physicsCursor';
-        cursorContainer.innerHTML = '<div class="cursor-ball"></div>';
-        document.body.appendChild(cursorContainer);
-
-        const ball = cursorContainer.querySelector('.cursor-ball');
-
-        function syncCursorViewport() {
-          if (window.innerWidth >= 769) {
-            document.body.classList.add('has-custom-cursor');
-          } else {
-            document.body.classList.remove('has-custom-cursor');
-            cursorContainer.style.opacity = '0';
-            ball.style.transform = 'none';
-          }
-        }
-
-        syncCursorViewport();
-        window.addEventListener('resize', syncCursorViewport, { passive: true });
-
-        let mouseX = -100;
-        let mouseY = -100;
-        let ballX = -100;
-        let ballY = -100;
-        let prevBallX = -100;
-        let prevBallY = -100;
-        let smoothSpeed = 0;
-        let angle = 0;
-        let isHoveringInteractive = false;
-        let isHoveringText = false;
-        let isMouseDown = false;
-        let isVisible = false;
-
-        window.addEventListener('mousemove', function(e) {
-          mouseX = e.clientX;
-          mouseY = e.clientY;
-          if (!isVisible) {
-            isVisible = true;
-            ballX = mouseX;
-            ballY = mouseY;
-            prevBallX = mouseX;
-            prevBallY = mouseY;
-            cursorContainer.style.opacity = '1';
-          }
-
-          const target = e.target;
-          if (target && typeof target.closest === 'function') {
-            // Check if hovering clickable/interactive element
-            isHoveringInteractive = !!target.closest('a, button, [role="button"], input[type="submit"], input[type="button"], .ticket-copy-btn, .ticket-connect-btn, .ticket-app-pill, .btn, .btn-qr, .ticket-qr-box, .servers-toggle, .lang-toggle, .theme-toggle, .copy-all-btn, [tabindex="0"]');
-            
-            // Check if hovering inside specs / ticket metadata (never turn into line/caret over specs)
-            const isInsideSpecs = !!target.closest('.ticket-top-section, .ticket-hero-row, .ticket-meta-col, .ticket-meta-item, .ticket-hero-stat, .ticket-title-row, .ticket-top-bar, .stat-item, .stats-grid, .ticket-progress-wrap, .status-badge, .ticket-card-wrapper');
-
-            // Text mode only for actual text fields or modal config text
-            isHoveringText = !isHoveringInteractive && !isInsideSpecs && !!target.closest('input[type="text"], input[type="search"], textarea, [contenteditable="true"], .modal-link-text');
-          }
-        }, { passive: true });
-
-        window.addEventListener('mousedown', function() {
-          isMouseDown = true;
-        });
-
-        window.addEventListener('mouseup', function() {
-          isMouseDown = false;
-        });
-
-        document.addEventListener('mouseleave', function() {
-          isVisible = false;
-          cursorContainer.style.opacity = '0';
-        });
-
-        document.addEventListener('mouseenter', function() {
-          isVisible = true;
-          cursorContainer.style.opacity = '1';
-        });
-
-        window.addEventListener('blur', function() {
-          isVisible = false;
-          cursorContainer.style.opacity = '0';
-        });
-
-        // Animation Loop with Real Physics (Spring Interpolation & Velocity Squash-and-Stretch)
-        function renderPhysicsCursor() {
-          if (window.innerWidth < 769) {
-            requestAnimationFrame(renderPhysicsCursor);
-            return;
-          }
-          if (isVisible) {
-            // Spring interpolation towards target mouse position
-            const spring = 0.22;
-            ballX += (mouseX - ballX) * spring;
-            ballY += (mouseY - ballY) * spring;
-
-            // Velocity vector
-            const dx = ballX - prevBallX;
-            const dy = ballY - prevBallY;
-            const instantSpeed = Math.hypot(dx, dy);
-
-            // Exponential moving average for fluid speed transitions
-            smoothSpeed += (instantSpeed - smoothSpeed) * 0.32;
-
-            // Calculate flight direction when moving with notable momentum
-            if (instantSpeed > 0.4) {
-              angle = Math.atan2(dy, dx) * (180 / Math.PI);
-            }
-
-            prevBallX = ballX;
-            prevBallY = ballY;
-
-            let scaleX = 1;
-            let scaleY = 1;
-            let rotation = angle;
-
-            if (isHoveringText) {
-              // Text mode: morphs into a glowing purple vertical text caret / pill
-              cursorContainer.classList.add('mode-text');
-              cursorContainer.classList.remove('mode-interactive');
-              scaleX = 0.22;
-              scaleY = 1.35;
-              rotation = 0;
-            } else if (isHoveringInteractive) {
-              // Interactive mode: expands smoothly into a glowing interactive purple ring
-              cursorContainer.classList.add('mode-interactive');
-              cursorContainer.classList.remove('mode-text');
-              scaleX = 1.5;
-              scaleY = 1.5;
-              rotation = 0;
-            } else {
-              cursorContainer.classList.remove('mode-text', 'mode-interactive');
-              // True Ball Dynamics (Squash & Stretch along velocity vector, exactly like a kicked ball)
-              const stretch = Math.min(smoothSpeed * 0.052, 1.35); // Stretches up to 2.35x
-              scaleX = 1 + stretch;
-              // Volume conservation: minor axis compresses perpendicularly
-              scaleY = Math.max(0.48, 1 / Math.sqrt(scaleX));
-            }
-
-            // Click Impact: ball squashes on impact
-            if (isMouseDown) {
-              scaleX *= 0.72;
-              scaleY *= 0.72;
-            }
-
-            // High-performance 3D GPU Transform
-            ball.style.transform = 'translate3d(' + ballX + 'px, ' + ballY + 'px, 0) rotate(' + rotation + 'deg) scale(' + scaleX + ', ' + scaleY + ')';
-          }
-
-          requestAnimationFrame(renderPhysicsCursor);
-        }
-
-        requestAnimationFrame(renderPhysicsCursor);
-      })();
 
       // ============================================================
       // PHASE 4: GSAP STAGGER ENTRANCE, QR 3D TILT & BUTTON RIPPLE

@@ -1283,6 +1283,64 @@ def run_tests() -> None:
             ver2 = int(m_v2.group(1))
             assert ver1 > 10**12 and ver2 > ver1, (ver1, ver2)
 
+            # 15. v0.1.0 versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
+            ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
+            assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text) and ver_text == "0.1.0", ver_text
+
+            dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
+            redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
+            ub_conf = render_dns_configs.render_unbound_config(redir_doms, direct_doms, "203.0.113.10")
+            assert "serve-expired: yes" in ub_conf, ub_conf
+            assert "serve-expired-ttl: 86400" in ub_conf, ub_conf
+            assert "serve-expired-reply-ttl: 30" in ub_conf, ub_conf
+
+            stream_conf2 = render_dns_configs.render_nginx_stream_conf()
+            assert "resolver 1.1.1.1 8.8.8.8 9.9.9.9 valid=60s ipv6=off;" in stream_conf2, stream_conf2
+            assert "resolver_timeout 3s;" in stream_conf2, stream_conf2
+            assert 'default "";' in stream_conf2, stream_conf2
+
+            redir_set = set(redir_doms)
+            direct_set = set(direct_doms)
+            assert not (redir_set & render_dns_configs.FORBIDDEN_SHARED_CDN_ROOTS)
+            for corp in ("nvidia.com", "amd.com", "intel.com", "oracle.com", "adobe.com"):
+                assert corp not in redir_set, f"REALITY-conflicting root still in redirected list: {corp}"
+            for new_g in ("geforce.com", "gfe.nvidia.com", "kurogames.com", "bethesda.net", "nexon.com", "nintendo.com"):
+                assert new_g in redir_set, f"Missing expected gaming domain: {new_g}"
+            for dl_cdn in ("download.nvidia.com", "download.epicgames.com", "download.battle.net", "dl.ubisoft.com"):
+                assert dl_cdn in direct_set, f"Missing expected @direct CDN bypass: {dl_cdn}"
+
+            # VPN REALITY SNI conflict check (read-only x-ui.db)
+            conflict_db = xui_db.parent / "xui_conflict.db"
+            with contextlib.closing(sqlite3.connect(str(conflict_db))) as c_conn, c_conn:
+                c_conn.execute("CREATE TABLE inbounds (id INTEGER PRIMARY KEY, stream_settings TEXT);")
+                c_conn.execute(
+                    "INSERT INTO inbounds (id, stream_settings) VALUES (1, ?);",
+                    (json.dumps({"realitySettings": {"dest": "www.ea.com:443", "serverNames": ["www.ea.com", "www.yahoo.com"]}}),),
+                )
+            c_res = diagnostics.check_xui_vpn_sni_conflicts(str(conflict_db), str(dom_file))
+            assert c_res["ok"] is False and any(x["sni"] == "www.ea.com" and x["matched_domain"] == "ea.com" for x in c_res["conflicts"]), c_res
+            assert not any(x["sni"] == "www.yahoo.com" for x in c_res["conflicts"]), c_res
+
+            clean_db = xui_db.parent / "xui_clean.db"
+            with contextlib.closing(sqlite3.connect(str(clean_db))) as c_conn, c_conn:
+                c_conn.execute("CREATE TABLE inbounds (id INTEGER PRIMARY KEY, stream_settings TEXT);")
+                c_conn.execute(
+                    "INSERT INTO inbounds (id, stream_settings) VALUES (1, ?);",
+                    (json.dumps({"realitySettings": {"dest": "www.yahoo.com:443", "serverNames": ["www.yahoo.com"]}}),),
+                )
+            c_clean = diagnostics.check_xui_vpn_sni_conflicts(str(clean_db), str(dom_file))
+            assert c_clean["ok"] is True and c_clean["conflicts"] == [], c_clean
+
+            # UI polish checks on index.html
+            html_final = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+            for removed_tok in ("initPhysicsCursor", "custom-physics-cursor", "has-custom-cursor", "physicsCursor", "cursor-ball"):
+                assert removed_tok not in html_final, f"Custom cursor leftover found: {removed_tok}"
+            assert "@media (min-width: 769px)" in html_final and "right: 20px;" in html_final
+            transformed_ok = render_dns_configs.transform_sub_html(
+                html_final, enable=True, api_port="", api_base_url="https://dns.example.net"
+            )
+            assert "apiBaseUrl: 'https://dns.example.net'" in transformed_ok
+
             print("ALL E2E TESTS PASSED")
         finally:
             dns_stop.set()
