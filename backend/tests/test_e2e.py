@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 4, 0), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 5, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1511,7 +1511,6 @@ def run_tests() -> None:
                 "snowCanvas",
                 "christmasToggle",
                 "christmasGarland",
-                "santa-hat",
                 "xmasWaveSway",
                 "xmasWaveGlow",
                 "xmas-bulb-group",
@@ -1523,18 +1522,40 @@ def run_tests() -> None:
                 "theme-icon-stage",
                 'id="themeIconSun"',
                 'id="themeIconMoon"',
+                '<line x1="5.28" y1="5.28" x2="6.7" y2="6.7"/>',
                 'id="announceEnRawSource"',
                 'html[dir="ltr"] .announce-body',
                 "text-align: left;",
                 'html[dir="ltr"] .dns-live-bottom-bar',
-                "left: 20px;",
+                "left: 16px;",
                 "-webkit-user-select: none;",
                 "user-select: none;",
                 "user-select: text;",
                 ".select-text",
+                "data:image/webp;base64,",
+                "data:font/woff2;base64,",
+                'id="loadingSplash"',
+                "splash-card",
+                "backdrop-filter:",
+                'id="ticketUsedUnit"',
+                "splitVolumeParts",
+                "flashCopyFeedback",
+                "dnsLiveBarCloseBtn",
+                "dnsLiveBarMiniBtn",
+                "i18n-pending",
+                "@media (max-width: 480px)",
+                "@media (max-width: 380px)",
+                "env(safe-area-inset-bottom",
             ):
-                assert craft_tok in html_final, f"Missing v0.4.0 UI/motion/security token: {craft_tok}"
-            assert "@media (min-width: 769px)" in html_final and "right: 20px;" in html_final
+                assert craft_tok in html_final, f"Missing v0.5.0 UI/motion/offline/security token: {craft_tok}"
+            for cdn_tok in (
+                "https://fonts.googleapis.com",
+                "https://fonts.gstatic.com",
+                "https://cdnjs.cloudflare.com",
+                'class="santa-hat"',
+            ):
+                assert cdn_tok not in html_final, f"Removed external CDN/legacy token still present: {cdn_tok}"
+            assert "@media (min-width: 769px)" in html_final and "right: 16px;" in html_final
             transformed_ok = render_dns_configs.transform_sub_html(
                 html_final, enable=True, api_port="", api_base_url="https://dns.example.net"
             )
