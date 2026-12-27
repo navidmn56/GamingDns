@@ -83,8 +83,9 @@
       --mascot-splash-bg: #ffffff;
       --splash-backdrop-solid: #f2f4f8;
       --splash-ring-muted: rgba(100, 116, 139, 0.42);
-      --scroll-thumb: rgba(20, 24, 34, 0.18);
-      --scroll-thumb-hover: rgba(234, 88, 12, 0.52);
+      --scroll-thumb: rgba(20, 21, 24, 0.14);
+      --scroll-thumb-hover: rgba(20, 21, 24, 0.28);
+      --scroll-thumb-active: rgba(20, 21, 24, 0.38);
       --accent-soft: rgba(234, 88, 12, 0.10);
       --accent-border: rgba(234, 88, 12, 0.28);
       --ok: #16a34a;
@@ -141,8 +142,9 @@
       --mascot-splash-bg: #181a21;
       --splash-backdrop-solid: #0d0e11;
       --splash-ring-muted: rgba(148, 163, 184, 0.34);
-      --scroll-thumb: rgba(255, 255, 255, 0.16);
-      --scroll-thumb-hover: rgba(249, 115, 22, 0.56);
+      --scroll-thumb: rgba(255, 255, 255, 0.12);
+      --scroll-thumb-hover: rgba(255, 255, 255, 0.26);
+      --scroll-thumb-active: rgba(255, 255, 255, 0.36);
       --accent-soft: rgba(249, 115, 22, 0.13);
       --accent-border: rgba(249, 115, 22, 0.32);
       --ok: #22c55e;
@@ -177,6 +179,7 @@
       font-size: 16px;
       -webkit-text-size-adjust: 100%;
       overflow-x: hidden;
+      scrollbar-gutter: stable;
       background-color: var(--bg-canvas);
       color: var(--text-primary);
       -webkit-user-select: none;
@@ -248,10 +251,12 @@
     }
 
 
-    /* Custom Ultra-Thin Scrollbars (Page + Modals + Code Boxes) */
-    html, body, .qr-modal-content, .dns-modal-body, .links-container, .connect-apps-grid, .modal-link-text, .url-box {
-      scrollbar-width: thin;
-      scrollbar-color: var(--scroll-thumb) transparent;
+    /* Custom Minimal 6px Scrollbars (Zero Layout Shift + Seamless Theme Blend) */
+    @supports not selector(::-webkit-scrollbar) {
+      html, body, .qr-modal-content, .dns-modal-body, .links-container, .connect-apps-grid, .modal-link-text, .url-box {
+        scrollbar-width: thin;
+        scrollbar-color: var(--scroll-thumb) transparent;
+      }
     }
 
     html::-webkit-scrollbar,
@@ -262,12 +267,15 @@
     .connect-apps-grid::-webkit-scrollbar,
     .modal-link-text::-webkit-scrollbar,
     .url-box::-webkit-scrollbar {
-      width: 5px;
-      height: 5px;
+      width: 6px;
+      height: 6px;
     }
 
     html::-webkit-scrollbar-track,
-    body::-webkit-scrollbar-track,
+    body::-webkit-scrollbar-track {
+      background: var(--bg-canvas);
+    }
+
     .qr-modal-content::-webkit-scrollbar-track,
     .dns-modal-body::-webkit-scrollbar-track,
     .links-container::-webkit-scrollbar-track,
@@ -275,7 +283,7 @@
     .modal-link-text::-webkit-scrollbar-track,
     .url-box::-webkit-scrollbar-track {
       background: transparent;
-      margin: 8px 0;
+      margin: 6px 0;
     }
 
     html::-webkit-scrollbar-button,
@@ -300,8 +308,9 @@
     .modal-link-text::-webkit-scrollbar-thumb,
     .url-box::-webkit-scrollbar-thumb {
       background-color: var(--scroll-thumb);
-      border-radius: 999px;
+      border-radius: 9999px;
       border: 1px solid transparent;
+      background-clip: padding-box;
     }
 
     html::-webkit-scrollbar-thumb:hover,
@@ -315,12 +324,25 @@
       background-color: var(--scroll-thumb-hover);
     }
 
+    html::-webkit-scrollbar-thumb:active,
+    body::-webkit-scrollbar-thumb:active,
+    .qr-modal-content::-webkit-scrollbar-thumb:active,
+    .dns-modal-body::-webkit-scrollbar-thumb:active,
+    .links-container::-webkit-scrollbar-thumb:active,
+    .connect-apps-grid::-webkit-scrollbar-thumb:active,
+    .modal-link-text::-webkit-scrollbar-thumb:active,
+    .url-box::-webkit-scrollbar-thumb:active {
+      background-color: var(--scroll-thumb-active);
+    }
+
     html::-webkit-scrollbar-corner,
     body::-webkit-scrollbar-corner,
     .qr-modal-content::-webkit-scrollbar-corner,
     .dns-modal-body::-webkit-scrollbar-corner,
     .links-container::-webkit-scrollbar-corner,
-    .connect-apps-grid::-webkit-scrollbar-corner {
+    .connect-apps-grid::-webkit-scrollbar-corner,
+    .modal-link-text::-webkit-scrollbar-corner,
+    .url-box::-webkit-scrollbar-corner {
       background: transparent;
     }
 
@@ -1351,7 +1373,6 @@
       white-space: nowrap;
       cursor: pointer;
       transition: border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
-      scrollbar-width: thin;
     }
 
     .url-box:hover {
@@ -6687,7 +6708,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         if (scrollLockState.locked) return;
         scrollLockState.locked = true;
         scrollLockState.scrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
-        var sbw = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+        var bwBefore = document.body.getBoundingClientRect().width;
         document.documentElement.classList.add('modal-open');
         document.body.classList.add('modal-open');
         var useFixedBody = window.innerWidth <= 768 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
@@ -6698,8 +6719,12 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           document.body.style.left = '0';
           document.body.style.right = '0';
           document.body.style.width = '100%';
-        } else if (sbw > 0) {
-          document.body.style.paddingRight = sbw + 'px';
+        } else {
+          var bwAfter = document.body.getBoundingClientRect().width;
+          var shift = Math.round(bwAfter - bwBefore);
+          if (shift > 0) {
+            document.body.style.paddingRight = shift + 'px';
+          }
         }
       }
 
