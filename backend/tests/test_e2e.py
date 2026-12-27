@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 8, 1), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 9, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1535,6 +1535,12 @@ def run_tests() -> None:
                 "velora-splash-svg",
                 "sp-bot-pos",
                 "border-radius: 14px;",
+                "sp-err-wifi",
+                "splashReloadBtn",
+                "dnsMobileTabs",
+                "metricOnlineStatus",
+                "svgOrigin: '36.5 91.5'",
+                "height: 100lvh;",
                 "velora-bot",
                 "sp-impact-ring",
                 "sp-impact-ray",
