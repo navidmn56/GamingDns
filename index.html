@@ -82,6 +82,7 @@
       --mascot-ghost: #cbd5e1;
       --mascot-splash-bg: #ffffff;
       --splash-backdrop-solid: #f2f4f8;
+      --splash-ring-muted: rgba(100, 116, 139, 0.42);
       --scroll-thumb: rgba(20, 24, 34, 0.18);
       --scroll-thumb-hover: rgba(234, 88, 12, 0.52);
       --accent-soft: rgba(234, 88, 12, 0.10);
@@ -139,6 +140,7 @@
       --mascot-ghost: #d1d5db;
       --mascot-splash-bg: #181a21;
       --splash-backdrop-solid: #0d0e11;
+      --splash-ring-muted: rgba(148, 163, 184, 0.34);
       --scroll-thumb: rgba(255, 255, 255, 0.16);
       --scroll-thumb-hover: rgba(249, 115, 22, 0.56);
       --accent-soft: rgba(249, 115, 22, 0.13);
@@ -192,7 +194,7 @@
     html.theme-transitioning .ctrl-btn,
     html.theme-transitioning .xmas-pill,
     html.theme-transitioning .dns-live-bottom-bar {
-      transition: background-color 220ms var(--var(--var(--ease-out))), border-color 220ms var(--var(--var(--ease-out))), color 220ms var(--var(--var(--ease-out)));
+      transition: background-color 220ms var(--ease-out), border-color 220ms var(--ease-out), color 220ms var(--ease-out);
     }
 
     html[data-lang="fa"] body {
@@ -373,99 +375,46 @@
 
     .splash-stage {
       position: relative;
-      width: 152px;
-      height: 118px;
+      width: 158px;
+      height: 158px;
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow: hidden;
-      border-radius: 18px;
-      margin-bottom: 2px;
+      overflow: visible;
+      margin-bottom: 0;
     }
 
-    .splash-glow {
-      position: absolute;
-      width: 96px;
-      height: 96px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(249, 115, 22, 0.22), transparent 72%);
-      pointer-events: none;
-      will-change: transform, opacity;
-    }
-
-    [data-theme="light"] .splash-glow {
-      background: radial-gradient(circle, rgba(234, 88, 12, 0.16), transparent 72%);
-    }
-
-    .splash-particles {
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-    }
-
-    .sp-dot {
-      position: absolute;
-      top: 0;
-      width: 4px;
-      height: 4px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.78);
-      opacity: 0;
-      will-change: transform, opacity;
-    }
-
-    [data-theme="light"] .sp-dot {
-      background: rgba(100, 116, 139, 0.45);
-    }
-
-    .sp-dot.is-ember {
-      background: var(--mascot-orange);
-      width: 3.5px;
-      height: 3.5px;
-    }
-
-    .splash-avatar-wrap {
-      position: relative;
-      z-index: 2;
-      width: 102px;
-      height: 102px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      will-change: transform;
-    }
-
-    .robot-mascot {
+    .velora-splash-svg,
+    .velora-bot {
       width: 100%;
       height: 100%;
       display: block;
       overflow: visible;
     }
 
-    .mascot-trace {
+    .sp-ready-ring {
       stroke-dasharray: 100;
       stroke-dashoffset: 100;
-      opacity: 0.9;
       will-change: stroke-dashoffset, opacity;
     }
 
-    .mascot-ghost-layer {
-      opacity: 0.92;
-      will-change: opacity;
-    }
-
-    .mascot-arm-wave {
-      transform-origin: 36px 85px;
-      will-change: transform;
-    }
-
-    .mascot-eyes {
-      transform-origin: 60px 55px;
-      will-change: transform;
+    .sp-sonar-ring,
+    .sp-impact-ring,
+    .sp-impact-flash,
+    .sp-ready-aura,
+    .sp-orbit-comet,
+    .sp-dash-ring,
+    .sp-bot-body,
+    .sp-arm-wave,
+    .sp-sparkle,
+    .sp-sparkle-2,
+    .sp-sig-arc,
+    .sp-impact-ray {
+      will-change: transform, opacity;
     }
 
     .mascot-hat {
-      transition: opacity 220ms var(--var(--var(--ease-out)));
+      transition: opacity 220ms var(--ease-out);
     }
 
     html[data-christmas="off"] .mascot-hat {
@@ -567,7 +516,7 @@
       background: none;
       border: none;
       touch-action: manipulation;
-      transition: transform 160ms var(--var(--var(--ease-out)));
+      transition: transform 160ms var(--ease-out);
     }
 
     button:active:not(:disabled) {
@@ -616,36 +565,22 @@
       top: 0;
       left: 0;
       right: 0;
-      height: 76px;
+      height: 36px;
       pointer-events: none;
       z-index: 40;
-      overflow-x: clip;
-      overflow-y: visible;
-      opacity: 0.90;
-      transition: opacity 240ms var(--var(--var(--ease-out)));
+      overflow: hidden;
+      opacity: 0.94;
+      transition: opacity 240ms var(--ease-out);
     }
 
     .xmas-garland svg {
       width: 100%;
-      height: 76px;
+      height: 36px;
       display: block;
-      overflow: visible;
-    }
-
-    .xmas-bulb-group {
-      transform-box: fill-box;
-      transform-origin: center top;
-      will-change: transform;
     }
 
     .xmas-bulb {
       will-change: opacity;
-    }
-
-    .xmas-bulb-halo {
-      transform-box: fill-box;
-      transform-origin: center center;
-      will-change: transform, opacity;
     }
 
     #snowCanvas {
@@ -656,7 +591,7 @@
       pointer-events: none;
       z-index: 30;
       opacity: 0.85;
-      transition: opacity 0.3s var(--var(--ease-out));
+      transition: opacity 0.3s var(--ease-out);
     }
 
     html[data-christmas="off"] .xmas-garland,
@@ -674,7 +609,7 @@
       width: 100%;
       max-width: 880px;
       margin: 0 auto;
-      padding: calc(58px + env(safe-area-inset-top, 0px)) 18px calc(86px + env(safe-area-inset-bottom, 0px));
+      padding: calc(44px + env(safe-area-inset-top, 0px)) 18px calc(86px + env(safe-area-inset-bottom, 0px));
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -705,25 +640,32 @@
 
     .brand-mark {
       position: relative;
-      width: 46px;
-      height: 46px;
-      border-radius: 13px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
       padding: 2px;
-      background: var(--mascot-cutout);
-      border: 1px solid rgba(249, 115, 22, 0.28);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      background: radial-gradient(circle at 35% 28%, #262c3d 0%, #151924 72%, #11141d 100%);
+      border: 1.5px solid rgba(249, 115, 22, 0.45);
+      box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.10), 0 8px 20px rgba(0, 0, 0, 0.28);
       flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow: visible;
-      transition: transform 180ms var(--var(--var(--ease-out))), border-color 180ms var(--var(--ease-out));
+      overflow: hidden;
+      transition: transform 200ms var(--ease-spring), border-color 200ms var(--ease-out);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .brand-mark:hover {
+        transform: scale(1.04);
+        border-color: rgba(249, 115, 22, 0.72);
+      }
     }
 
     [data-theme="light"] .brand-mark {
-      background: rgba(255, 255, 255, 0.94);
-      border-color: rgba(234, 88, 12, 0.24);
-      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      background: radial-gradient(circle at 35% 25%, #ffffff 0%, #eef3fb 75%, #e2ebf7 100%);
+      border-color: rgba(234, 88, 12, 0.36);
+      box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.08), 0 6px 18px rgba(15, 23, 42, 0.10);
     }
 
     .brand-copy {
@@ -818,7 +760,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background-color 150ms var(--var(--ease-out)), border-color 150ms var(--var(--ease-out)), color 150ms var(--var(--ease-out)), transform 160ms var(--var(--var(--ease-out)));
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 160ms var(--ease-out);
       white-space: nowrap;
     }
 
@@ -847,7 +789,7 @@
       position: absolute;
       inset: 0;
       margin: auto;
-      transition: transform 240ms var(--var(--var(--ease-out))), opacity 200ms var(--var(--var(--ease-out)));
+      transition: transform 240ms var(--ease-out), opacity 200ms var(--ease-out);
     }
 
     html[data-theme="dark"] #themeIconSun {
@@ -883,7 +825,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background-color 0.16s var(--var(--ease-out)), border-color 0.16s var(--var(--ease-out)), opacity 0.16s var(--var(--ease-out));
+      transition: background-color 0.16s var(--ease-out), border-color 0.16s var(--ease-out), opacity 0.16s var(--ease-out);
       white-space: nowrap;
     }
 
@@ -1103,7 +1045,7 @@
       width: 0%;
       border-radius: 999px;
       background: var(--ok);
-      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s var(--var(--ease-out));
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s var(--ease-out);
     }
 
     .usage-fill.warning { background: var(--warn); }
@@ -1163,7 +1105,7 @@
       font-size: 0.78rem;
       font-weight: 600;
       text-decoration: none;
-      transition: border-color 0.15s var(--var(--ease-out)), background-color 0.15s var(--var(--ease-out));
+      transition: border-color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
     }
 
     .alert-renew-btn:hover {
@@ -1243,7 +1185,7 @@
       overflow-x: auto;
       white-space: nowrap;
       cursor: pointer;
-      transition: border-color 0.15s var(--var(--ease-out)), color 0.15s var(--var(--ease-out));
+      transition: border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
       scrollbar-width: thin;
     }
 
@@ -1273,7 +1215,7 @@
       justify-content: center;
       gap: 8px;
       flex: 1 1 170px;
-      transition: background-color 150ms var(--var(--ease-out)), transform 160ms var(--var(--var(--ease-out)));
+      transition: background-color 150ms var(--ease-out), transform 160ms var(--ease-out);
     }
 
     .btn-primary:hover {
@@ -1302,7 +1244,7 @@
       align-items: center;
       justify-content: center;
       gap: 7px;
-      transition: background-color 0.15s var(--var(--ease-out)), border-color 0.15s var(--var(--ease-out));
+      transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
     }
 
     .btn-secondary:hover {
@@ -1343,7 +1285,7 @@
       font-size: 0.77rem;
       font-weight: 500;
       text-decoration: none;
-      transition: background-color 0.15s var(--var(--ease-out)), border-color 0.15s var(--var(--ease-out)), color 0.15s var(--var(--ease-out));
+      transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out), color 0.15s var(--ease-out);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1387,7 +1329,7 @@
       align-items: center;
       justify-content: center;
       gap: 7px;
-      transition: border-color 0.15s var(--var(--ease-out)), color 0.15s var(--var(--ease-out)), background-color 0.15s var(--var(--ease-out));
+      transition: border-color 0.15s var(--ease-out), color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
     }
 
     .support-link:hover {
@@ -1413,7 +1355,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: transform 180ms var(--var(--var(--ease-out))), box-shadow 180ms var(--var(--var(--ease-out)));
+      transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
     }
 
     @media (hover: hover) and (pointer: fine) {
@@ -1571,7 +1513,7 @@
       gap: 8px;
       font-size: 0.82rem;
       direction: ltr;
-      transition: border-color 0.15s var(--var(--ease-out)), background-color 0.15s var(--var(--ease-out));
+      transition: border-color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
     }
 
     .dns-ip-copy-pill:hover:not(:disabled) {
@@ -1629,7 +1571,7 @@
       gap: 8px;
       direction: ltr;
       text-align: left;
-      transition: border-color 150ms var(--var(--ease-out));
+      transition: border-color 150ms var(--ease-out);
     }
 
     .dns-copy-field:hover {
@@ -1640,7 +1582,7 @@
     .dns-ip-copy-pill.is-copied {
       border-color: var(--ok-border) !important;
       background: var(--ok-soft) !important;
-      transition: background-color 160ms var(--var(--ease-out)), border-color 160ms var(--var(--ease-out));
+      transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
     }
 
     .dns-copy-icon-btn.is-copied,
@@ -1664,7 +1606,7 @@
     .btn-primary svg,
     .copy-all-btn svg,
     .link-actions button svg {
-      transition: transform 180ms var(--var(--var(--ease-out))), opacity 160ms var(--var(--ease-out));
+      transition: transform 180ms var(--ease-out), opacity 160ms var(--ease-out);
     }
 
     .is-copied svg {
@@ -1710,7 +1652,7 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      transition: background-color 150ms var(--var(--ease-out)), border-color 150ms var(--var(--ease-out)), color 150ms var(--var(--ease-out)), transform 160ms var(--var(--var(--ease-out)));
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 160ms var(--ease-out);
     }
 
     .dns-copy-icon-btn:hover:not(:disabled) {
@@ -1738,7 +1680,7 @@
       justify-content: center;
       gap: 7px;
       flex: 1 1 200px;
-      transition: background-color 0.15s var(--var(--ease-out)), border-color 0.15s var(--var(--ease-out));
+      transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
     }
 
     .dns-open-modal-btn:hover {
@@ -1817,11 +1759,19 @@
 
     .servers-chevron {
       color: var(--text-muted);
-      transition: transform 0.2s var(--var(--ease-out));
+      will-change: transform;
     }
 
-    .links-section.is-expanded .servers-chevron {
-      transform: rotate(180deg);
+    .servers-collapse {
+      height: 0;
+      opacity: 0;
+      overflow: hidden;
+      display: none;
+      will-change: height, opacity;
+    }
+
+    .links-section.is-expanded .servers-collapse {
+      display: block;
     }
 
     .copy-all-btn {
@@ -1836,7 +1786,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background-color 0.15s var(--var(--ease-out)), border-color 0.15s var(--var(--ease-out));
+      transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
     }
 
     .copy-all-btn:hover {
@@ -1845,16 +1795,15 @@
     }
 
     .servers-filter-bar {
-      display: none;
-      padding: 0 16px 12px;
+      display: flex;
+      padding: 12px 16px;
       flex-direction: column;
       gap: 9px;
       border-top: 1px solid var(--border);
-      padding-top: 12px;
     }
 
-    .links-section.is-expanded .servers-filter-bar:not(.is-hidden-few) {
-      display: flex;
+    .servers-filter-bar.is-hidden-few {
+      display: none;
     }
 
     .servers-search-wrap {
@@ -1880,7 +1829,7 @@
       font-size: 0.83rem;
       padding-inline-start: 36px;
       padding-inline-end: 34px;
-      transition: border-color 0.15s var(--var(--ease-out));
+      transition: border-color 0.15s var(--ease-out);
     }
 
     .servers-search-input::placeholder {
@@ -1946,7 +1895,7 @@
       gap: 6px;
       white-space: nowrap;
       flex-shrink: 0;
-      transition: background-color 0.14s var(--var(--ease-out)), border-color 0.14s var(--var(--ease-out)), color 0.14s var(--var(--ease-out));
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
     }
 
     .filter-chip > span {
@@ -2003,13 +1952,9 @@
     .chips-nav-right { right: 2px; }
 
     .links-container {
-      display: none;
+      display: flex;
       flex-direction: column;
       border-top: 1px solid var(--border);
-    }
-
-    .links-section.is-expanded .links-container {
-      display: flex;
     }
 
     .link-item {
@@ -2019,7 +1964,7 @@
       padding: 11px 16px;
       border-bottom: 1px solid var(--border);
       cursor: pointer;
-      transition: background-color 0.14s var(--var(--ease-out));
+      transition: background-color 0.14s var(--ease-out);
       min-width: 0;
     }
 
@@ -2141,7 +2086,7 @@
       align-items: center;
       justify-content: center;
       text-decoration: none;
-      transition: background-color 0.14s var(--var(--ease-out)), border-color 0.14s var(--var(--ease-out)), color 0.14s var(--var(--ease-out));
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
     }
 
     .link-actions button:hover,
@@ -2229,7 +2174,7 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition: opacity 200ms var(--var(--var(--ease-out))), visibility 200ms var(--var(--var(--ease-out)));
+      transition: opacity 200ms var(--ease-out), visibility 200ms var(--ease-out);
     }
 
     .qr-modal.active {
@@ -2257,7 +2202,7 @@
       transform-origin: center;
       opacity: 0;
       transform: translateY(8px) scale(0.96);
-      transition: opacity 200ms var(--var(--var(--ease-out))), transform 240ms var(--var(--var(--ease-out)));
+      transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
     }
 
     .qr-modal.active .qr-modal-content {
@@ -2347,7 +2292,7 @@
       transform-origin: center;
       opacity: 0;
       transform: scale(0.96);
-      transition: opacity 200ms var(--var(--var(--ease-out))), transform 240ms var(--var(--var(--ease-out)));
+      transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
     }
 
     .qr-modal.active .sub-qr-center-card {
@@ -2384,7 +2329,7 @@
       background: var(--bg-inset);
       border: 1px solid var(--border);
       text-decoration: none;
-      transition: background-color 0.14s var(--var(--ease-out)), border-color 0.14s var(--var(--ease-out));
+      transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
     }
 
     .connect-app-card:hover {
@@ -2576,7 +2521,7 @@
       gap: 8px;
       direction: ltr;
       text-align: left;
-      transition: border-color 0.14s var(--var(--ease-out));
+      transition: border-color 0.14s var(--ease-out);
     }
 
     .dns-doh-copy-btn:hover {
@@ -2612,7 +2557,7 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      transition: border-color 0.14s var(--var(--ease-out)), color 0.14s var(--var(--ease-out));
+      transition: border-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
     }
 
     .dns-doh-mini-btn:hover:not(:disabled) {
@@ -2721,7 +2666,7 @@
       align-items: center;
       justify-content: center;
       gap: 7px;
-      transition: filter 0.14s var(--var(--ease-out));
+      transition: filter 0.14s var(--ease-out);
     }
 
     .dns-auto-reg-btn:hover:not(:disabled) {
@@ -2763,7 +2708,7 @@
       width: 0%;
       border-radius: 999px;
       background: var(--ok);
-      transition: width 0.35s var(--var(--ease-out));
+      transition: width 0.35s var(--ease-out);
     }
 
     .dns-quota-fill.is-warn { background: var(--warn); }
@@ -2781,7 +2726,7 @@
       align-items: center;
       justify-content: center;
       gap: 7px;
-      transition: background-color 0.14s var(--var(--ease-out));
+      transition: background-color 0.14s var(--ease-out);
     }
 
     .dns-test-btn:hover:not(:disabled) {
@@ -3091,7 +3036,7 @@
       align-items: center;
       justify-content: center;
       white-space: nowrap;
-      transition: background-color 150ms var(--var(--ease-out)), border-color 150ms var(--var(--ease-out)), transform 160ms var(--var(--var(--ease-out)));
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 160ms var(--ease-out);
     }
 
     .dns-live-bar-btn:hover {
@@ -3166,7 +3111,7 @@
       font-weight: 600;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 220ms var(--var(--ease-out)), transform 220ms var(--var(--ease-out));
+      transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
       max-width: calc(100vw - 32px);
       text-align: center;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
@@ -3225,7 +3170,7 @@
 
     @media (max-width: 768px) {
       .shell {
-        padding: calc(54px + env(safe-area-inset-top, 0px)) 12px calc(76px + env(safe-area-inset-bottom, 0px));
+        padding: calc(42px + env(safe-area-inset-top, 0px)) 12px calc(76px + env(safe-area-inset-bottom, 0px));
         gap: 11px;
       }
 
@@ -3295,7 +3240,7 @@
         border-bottom: none;
         padding: 18px 15px max(22px, env(safe-area-inset-bottom, 16px));
         transform: translateY(24px);
-        transition: opacity 220ms var(--var(--var(--ease-out))), transform 320ms var(--ease-drawer);
+        transition: opacity 220ms var(--ease-out), transform 320ms var(--ease-drawer);
       }
 
       #subQrCenterModal {
@@ -3453,17 +3398,12 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .xmas-bulb-group,
       .xmas-bulb,
-      .xmas-bulb-halo,
-      .splash-avatar-wrap,
-      .mascot-arm-wave,
-      .mascot-eyes,
-      .sp-dot {
+      .sp-bot-body,
+      .sp-arm-wave,
+      .sp-orbit-comet,
+      .sp-dash-ring {
         transform: none !important;
-      }
-      .mascot-trace {
-        display: none !important;
       }
       .qr-modal-content,
       .sub-qr-center-card,
@@ -3472,7 +3412,7 @@
       html[data-theme="light"] #themeIconSun,
       html[data-theme="light"] #themeIconMoon {
         transform: none !important;
-        transition: opacity 150ms var(--var(--ease-out)) !important;
+        transition: opacity 150ms var(--ease-out) !important;
       }
       #snowCanvas {
         display: none !important;
@@ -3490,12 +3430,8 @@
   <!-- Exclusive Backpack-inspired Solid Loading Splash (GSAP Liquid Fill + Line Trace) -->
   <div class="loading-splash" id="loadingSplash" role="status" aria-live="polite" aria-label="Loading">
     <div class="splash-card" id="splashCard">
-      <div class="splash-stage" aria-hidden="true">
-        <span class="splash-glow" id="splashGlow"></span>
-        <div class="splash-particles" id="splashParticles"><span class="sp-dot" style="left:8%"></span><span class="sp-dot is-ember" style="left:19%"></span><span class="sp-dot" style="left:31%"></span><span class="sp-dot is-ember" style="left:43%"></span><span class="sp-dot" style="left:57%"></span><span class="sp-dot is-ember" style="left:69%"></span><span class="sp-dot" style="left:81%"></span><span class="sp-dot is-ember" style="left:90%"></span><span class="sp-dot" style="left:14%"></span><span class="sp-dot is-ember" style="left:75%"></span><span class="sp-dot" style="left:37%"></span><span class="sp-dot is-ember" style="left:63%"></span></div>
-        <div class="splash-avatar-wrap" id="splashAvatarWrap">
-          <svg class="robot-mascot splash-robot" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><clipPath id="splashLiquidClip"><rect id="splashLiquidRect" x="-10" y="0" width="140" height="130"/></clipPath></defs><g class="mascot-ghost-layer"><path d="M39 78h42a10 10 0 0 1 10 10v14a6 6 0 0 1-6 6H35a6 6 0 0 1-6-6V88a10 10 0 0 1 10-10z" fill="var(--mascot-ghost)"/><path d="M88 83c5.5 2 9 7.5 9.2 14.5a4.5 4.5 0 0 1-8.8 1.2c-.3-4-2-7.2-4.8-8.7z" fill="var(--mascot-ghost)"/><path d="M89 83.5c0.4 3.5-0.4 6.5-2.6 8.5" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="2.2" stroke-linecap="round"/><path d="M51 87.5 60 102l9-14.5" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><g class="mascot-arm-base"><path d="M35 83.5c-6.5 0.5-11.5-2.5-14.5-8.5l-5.8 3.2c4.2 8.2 11.2 12.6 20.8 12.8z" fill="var(--mascot-ghost)"/><path d="M29.8 81.5c1.2 3.2 1.2 6.8-.2 9.5" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(15 69)"><ellipse cx="2.2" cy="5.5" rx="5.4" ry="5.0" fill="var(--mascot-ghost)"/><rect x="-6.6" y="-2.5" width="3.1" height="7.8" rx="1.55" transform="rotate(-32 -5 1)" fill="var(--mascot-ghost)"/><rect x="-2.2" y="-5.6" width="3.0" height="8.5" rx="1.5" transform="rotate(-12 -0.7 -1.5)" fill="var(--mascot-ghost)"/><rect x="1.8" y="-5.8" width="3.0" height="8.7" rx="1.5" transform="rotate(8 3.3 -1.5)" fill="var(--mascot-ghost)"/><rect x="5.6" y="-3.8" width="2.9" height="7.6" rx="1.45" transform="rotate(28 7 0)" fill="var(--mascot-ghost)"/><rect x="6.5" y="1.8" width="6.2" height="2.9" rx="1.45" transform="rotate(24 8 3)" fill="var(--mascot-ghost)"/></g></g><rect x="47" y="75.5" width="26" height="4.2" rx="2.1" fill="var(--mascot-splash-bg)"/><rect x="27" y="34" width="3.2" height="17" rx="1.6" fill="var(--mascot-ghost)"/><circle cx="28.6" cy="31.5" r="3.4" fill="var(--mascot-ghost)"/><path d="M33 49h-3.2a5.2 5.2 0 0 0-5.2 5.2v6.6a5.2 5.2 0 0 0 5.2 5.2H33z" fill="var(--mascot-ghost)"/><path d="M87 49h3.2a5.2 5.2 0 0 1 5.2 5.2v6.6a5.2 5.2 0 0 1-5.2 5.2H87z" fill="var(--mascot-ghost)"/><rect x="32.5" y="37.5" width="55" height="39.5" rx="16.5" fill="var(--mascot-ghost)"/><rect x="39.5" y="44" width="41" height="27.5" rx="10.5" fill="var(--mascot-splash-bg)"/><g class="mascot-eyes"><path d="M47.8 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="3.2" stroke-linecap="round"/><path d="M64 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="3.2" stroke-linecap="round"/></g><path d="M54.2 61.5c2.2 3.8 9.4 3.8 11.6 0" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="3.0" stroke-linecap="round"/><g class="mascot-hat"><path d="M35.5 34.5C40 16.5 64 9.5 85 18c4.2 1.8 7.5 6.8 9.4 13.5l-6.8 2.2c-2.2-5.5-5.2-8.2-9-8.5-8.5-.7-14.2 3.8-18.8 10.6z" fill="var(--mascot-ghost)" stroke="var(--mascot-splash-bg)" stroke-width="2.4" stroke-linejoin="round"/><path d="M32.5 36.2c13.5-8.8 39-9.5 54-1.8 2.4 1.2 1.2 6.8-2.2 6.8-14.5-6.2-35.8-5.4-49.2 1.8-3.4 1.6-5.2-4.8-2.6-6.8z" fill="var(--mascot-ghost)" stroke="var(--mascot-splash-bg)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="92.2" cy="36.2" r="5.6" fill="var(--mascot-splash-bg)" stroke="var(--mascot-ghost)" stroke-width="3.0"/></g></g><g class="mascot-liquid-layer" clip-path="url(#splashLiquidClip)"><path d="M39 78h42a10 10 0 0 1 10 10v14a6 6 0 0 1-6 6H35a6 6 0 0 1-6-6V88a10 10 0 0 1 10-10z" fill="var(--mascot-orange)"/><path d="M88 83c5.5 2 9 7.5 9.2 14.5a4.5 4.5 0 0 1-8.8 1.2c-.3-4-2-7.2-4.8-8.7z" fill="var(--mascot-orange)"/><path d="M89 83.5c0.4 3.5-0.4 6.5-2.6 8.5" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="2.2" stroke-linecap="round"/><path d="M51 87.5 60 102l9-14.5" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><g class="mascot-arm-wave"><path d="M35 83.5c-6.5 0.5-11.5-2.5-14.5-8.5l-5.8 3.2c4.2 8.2 11.2 12.6 20.8 12.8z" fill="var(--mascot-orange)"/><path d="M29.8 81.5c1.2 3.2 1.2 6.8-.2 9.5" fill="none" stroke="var(--mascot-splash-bg)" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(15 69)"><ellipse cx="2.2" cy="5.5" rx="5.4" ry="5.0" fill="var(--mascot-orange)"/><rect x="-6.6" y="-2.5" width="3.1" height="7.8" rx="1.55" transform="rotate(-32 -5 1)" fill="var(--mascot-orange)"/><rect x="-2.2" y="-5.6" width="3.0" height="8.5" rx="1.5" transform="rotate(-12 -0.7 -1.5)" fill="var(--mascot-orange)"/><rect x="1.8" y="-5.8" width="3.0" height="8.7" rx="1.5" transform="rotate(8 3.3 -1.5)" fill="var(--mascot-orange)"/><rect x="5.6" y="-3.8" width="2.9" height="7.6" rx="1.45" transform="rotate(28 7 0)" fill="var(--mascot-orange)"/><rect x="6.5" y="1.8" width="6.2" height="2.9" rx="1.45" transform="rotate(24 8 3)" fill="var(--mascot-orange)"/></g></g><rect x="47" y="75.5" width="26" height="4.2" rx="2.1" fill="var(--mascot-splash-bg)"/><rect x="27" y="34" width="3.2" height="17" rx="1.6" fill="var(--mascot-orange)"/><circle cx="28.6" cy="31.5" r="3.4" fill="var(--mascot-orange)"/><path d="M33 49h-3.2a5.2 5.2 0 0 0-5.2 5.2v6.6a5.2 5.2 0 0 0 5.2 5.2H33z" fill="var(--mascot-orange)"/><path d="M87 49h3.2a5.2 5.2 0 0 1 5.2 5.2v6.6a5.2 5.2 0 0 1-5.2 5.2H87z" fill="var(--mascot-orange)"/><rect x="32.5" y="37.5" width="55" height="39.5" rx="16.5" fill="var(--mascot-orange)"/><rect x="39.5" y="44" width="41" height="27.5" rx="10.5" fill="var(--mascot-splash-bg)"/><g class="mascot-eyes"><path d="M47.8 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/><path d="M64 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/></g><path d="M54.2 61.5c2.2 3.8 9.4 3.8 11.6 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.0" stroke-linecap="round"/><g class="mascot-hat"><path d="M35.5 34.5C40 16.5 64 9.5 85 18c4.2 1.8 7.5 6.8 9.4 13.5l-6.8 2.2c-2.2-5.5-5.2-8.2-9-8.5-8.5-.7-14.2 3.8-18.8 10.6z" fill="var(--mascot-orange)" stroke="var(--mascot-splash-bg)" stroke-width="2.4" stroke-linejoin="round"/><path d="M32.5 36.2c13.5-8.8 39-9.5 54-1.8 2.4 1.2 1.2 6.8-2.2 6.8-14.5-6.2-35.8-5.4-49.2 1.8-3.4 1.6-5.2-4.8-2.6-6.8z" fill="var(--mascot-orange)" stroke="var(--mascot-splash-bg)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="92.2" cy="36.2" r="5.6" fill="var(--mascot-splash-bg)" stroke="var(--mascot-orange)" stroke-width="3.0"/></g></g><g class="mascot-trace-layer" fill="none" stroke="var(--mascot-orange)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect class="mascot-trace" pathLength="100" x="32.5" y="37.5" width="55" height="39.5" rx="16.5"/><path class="mascot-trace" pathLength="100" d="M39 78h42a10 10 0 0 1 10 10v14a6 6 0 0 1-6 6H35a6 6 0 0 1-6-6V88a10 10 0 0 1 10-10z"/><path class="mascot-trace" pathLength="100" d="M35.5 34.5C40 16.5 64 9.5 85 18c4.2 1.8 7.5 6.8 9.4 13.5"/><path class="mascot-trace" pathLength="100" d="M51 87.5 60 102l9-14.5"/></g></svg>
-        </div>
+      <div class="splash-stage" id="splashStage" aria-hidden="true">
+        <svg class="velora-splash-svg" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="vbBodyS" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#d8e1ee"/></linearGradient><linearGradient id="vbHatS" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fb7185"/><stop offset="45%" stop-color="#ef4444"/><stop offset="100%" stop-color="#b91c1c"/></linearGradient><radialGradient id="vbAuraS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#f97316" stop-opacity="0.45"/><stop offset="65%" stop-color="#f97316" stop-opacity="0.12"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient><radialGradient id="vbFlashS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff7ed" stop-opacity="0.95"/><stop offset="45%" stop-color="#fb923c" stop-opacity="0.55"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient></defs><circle class="sp-ready-aura" cx="80" cy="80" r="64" fill="url(#vbAuraS)"/><circle class="sp-impact-flash" cx="80" cy="80" r="58" fill="url(#vbFlashS)"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="1.6"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#fb923c" stroke-width="1.3"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#fdba74" stroke-width="1.0"/><circle class="sp-impact-ring" cx="80" cy="80" r="52" fill="none" stroke="#fb923c" stroke-width="3.2"/><g class="sp-impact-rays"><g transform="rotate(0 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(45 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(90 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(135 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(180 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(225 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(270 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(315 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g></g><circle class="sp-dash-ring" cx="80" cy="80" r="52" fill="none" stroke="var(--splash-ring-muted)" stroke-width="1.5" stroke-dasharray="4 4"/><g class="sp-orbit-comet"><circle class="sp-comet-arc" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="32 68" transform="rotate(-70 80 80)"/><circle class="sp-comet-arc-2" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="18 82" transform="rotate(120 80 80)"/></g><circle class="sp-ready-ring" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" transform="rotate(-90 80 80)"/><g class="sp-signal-group" fill="none" stroke="#f97316" stroke-linecap="round"><path class="sp-sig-arc" d="M44 59a8 8 0 0 1 6-8" stroke-width="1.7"/><path class="sp-sig-arc" d="M40 59a12 12 0 0 1 9-12" stroke-width="1.4"/></g><path class="sp-sparkle" d="M42 54l1.8 4.4 4.4 1.8-4.4 1.8-1.8 4.4-1.8-4.4-4.4-1.8 4.4-1.8z" fill="#fbbf24"/><path class="sp-sparkle-2" d="M118 48l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z" fill="#fdba74"/><g class="sp-bot-body" transform="translate(26 24) scale(0.9)"><path d="M40 82h40a10 10 0 0 1 10 10v13a5 5 0 0 1-5 5H35a5 5 0 0 1-5-5V92a10 10 0 0 1 10-10z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/><path d="M89 87c5.5 2 8.8 7.5 8.8 14a4.2 4.2 0 0 1-8.2 1c-.4-3.8-1.8-6.8-4.4-8.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2"/><path class="sp-v-slate" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#64748b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path class="sp-v-orange" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#f97316" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><g class="sp-arm-wave"><path d="M36 88c-6.5.6-11.2-2.6-14-8.4l-5.6 3.1c4 8 10.8 12.2 20.2 12.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><g transform="translate(17 73)"><ellipse cx="1.8" cy="5.2" rx="5.2" ry="4.7" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2"/><rect x="-6.2" y="-2.2" width="2.9" height="7.2" rx="1.45" transform="rotate(-30 -4.8 1)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="-2.1" y="-5.2" width="2.8" height="7.8" rx="1.4" transform="rotate(-10 -0.7 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="1.7" y="-5.4" width="2.8" height="8" rx="1.4" transform="rotate(8 3.1 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="5.3" y="-3.3" width="2.7" height="7" rx="1.35" transform="rotate(26 6.6 0)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/></g></g><rect x="49" y="79" width="22" height="4.5" rx="2.2" fill="#334155"/><line x1="30" y1="36" x2="30" y2="51" stroke="#cbd5e1" stroke-width="2.8" stroke-linecap="round"/><circle class="sp-antenna-tip" cx="30" cy="34" r="3.4" fill="#94a3b8" stroke="#1e293b" stroke-width="1.5"/><rect x="26.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="86.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="33" y="40" width="54" height="40" rx="16.5" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.5"/><rect x="40" y="46.5" width="40" height="27" rx="10.5" fill="#141923"/><path d="M46 50.5h14" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-linecap="round"/><g class="sp-face-sleep"><path d="M48 58.5a3.8 3.8 0 0 0 7.4 0" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round"/><path d="M64.6 58.5a3.8 3.8 0 0 0 7.4 0" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round"/><path d="M56 64.8c2 1.8 6 1.8 8 0" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/></g><g class="sp-face-awake"><path d="M47.8 59a4 4 0 0 1 7.8 0" fill="none" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round"/><path d="M64.4 59a4 4 0 0 1 7.8 0" fill="none" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round"/><path d="M54.8 64.2c2 3.4 8.4 3.4 10.4 0" fill="none" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/></g><g class="sp-face-ready"><ellipse cx="47.2" cy="64.5" rx="3.5" ry="1.9" fill="#fb923c" opacity="0.55"/><ellipse cx="72.8" cy="64.5" rx="3.5" ry="1.9" fill="#fb923c" opacity="0.55"/><path d="M47.5 58.6a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="#fb923c" stroke-width="3.1" stroke-linecap="round"/><path d="M64.3 58.6a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="#fb923c" stroke-width="3.1" stroke-linecap="round"/><path d="M54 62.6h12a6 6 0 0 1-12 0z" fill="#fb923c"/></g><g class="mascot-hat"><path d="M36 39C40.5 21 63 13 84 21.5c4.5 1.8 7.5 6.8 9.2 13l-7.2 2.2c-2.2-5-5-7.4-8.8-7.7-8.4-.7-14 3.4-18.8 10z" fill="url(#vbHatS)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><path d="M33 40.5c13.5-8 38.5-8.5 53.5-1.2 2.2 1.1 1.2 6.6-2 6.6-14.2-5.6-35.2-5-48.8 1.5-3.4 1.5-5-4.7-2.7-6.9z" fill="#ffffff" stroke="#1e293b" stroke-width="2.1" stroke-linejoin="round"/><circle cx="91.5" cy="38.5" r="5.3" fill="#ffffff" stroke="#1e293b" stroke-width="2"/></g></g></svg>
       </div>
       <div class="splash-title" id="splashTitle">{{ if .subTitle }}{{ .subTitle }}{{ else }}VeloraSub{{ end }}</div>
       <div class="splash-sub">
@@ -3517,7 +3453,7 @@
 
   <!-- Christmas Fairy Light Garland -->
   <div class="xmas-garland" id="christmasGarland" aria-hidden="true">
-    <svg viewBox="0 0 1440 76" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" id="garlandSvg"></svg>
+    <svg viewBox="0 0 1440 36" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" id="garlandSvg"></svg>
   </div>
   <canvas id="snowCanvas" aria-hidden="true"></canvas>
 
@@ -3543,7 +3479,7 @@
     <header class="topbar">
       <div class="brand-group">
         <div class="brand-mark" role="img" aria-label="Brand mascot">
-          <svg class="robot-mascot header-robot" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M39 78h42a10 10 0 0 1 10 10v14a6 6 0 0 1-6 6H35a6 6 0 0 1-6-6V88a10 10 0 0 1 10-10z" fill="var(--mascot-orange)"/><path d="M88 83c5.5 2 9 7.5 9.2 14.5a4.5 4.5 0 0 1-8.8 1.2c-.3-4-2-7.2-4.8-8.7z" fill="var(--mascot-orange)"/><path d="M89 83.5c0.4 3.5-0.4 6.5-2.6 8.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="2.2" stroke-linecap="round"/><path d="M51 87.5 60 102l9-14.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><g class="mascot-arm-wave header-arm"><path d="M35 83.5c-6.5 0.5-11.5-2.5-14.5-8.5l-5.8 3.2c4.2 8.2 11.2 12.6 20.8 12.8z" fill="var(--mascot-orange)"/><path d="M29.8 81.5c1.2 3.2 1.2 6.8-.2 9.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(15 69)"><ellipse cx="2.2" cy="5.5" rx="5.4" ry="5.0" fill="var(--mascot-orange)"/><rect x="-6.6" y="-2.5" width="3.1" height="7.8" rx="1.55" transform="rotate(-32 -5 1)" fill="var(--mascot-orange)"/><rect x="-2.2" y="-5.6" width="3.0" height="8.5" rx="1.5" transform="rotate(-12 -0.7 -1.5)" fill="var(--mascot-orange)"/><rect x="1.8" y="-5.8" width="3.0" height="8.7" rx="1.5" transform="rotate(8 3.3 -1.5)" fill="var(--mascot-orange)"/><rect x="5.6" y="-3.8" width="2.9" height="7.6" rx="1.45" transform="rotate(28 7 0)" fill="var(--mascot-orange)"/><rect x="6.5" y="1.8" width="6.2" height="2.9" rx="1.45" transform="rotate(24 8 3)" fill="var(--mascot-orange)"/></g></g><rect x="47" y="75.5" width="26" height="4.2" rx="2.1" fill="var(--mascot-cutout)"/><rect x="27" y="34" width="3.2" height="17" rx="1.6" fill="var(--mascot-orange)"/><circle cx="28.6" cy="31.5" r="3.4" fill="var(--mascot-orange)"/><path d="M33 49h-3.2a5.2 5.2 0 0 0-5.2 5.2v6.6a5.2 5.2 0 0 0 5.2 5.2H33z" fill="var(--mascot-orange)"/><path d="M87 49h3.2a5.2 5.2 0 0 1 5.2 5.2v6.6a5.2 5.2 0 0 1-5.2 5.2H87z" fill="var(--mascot-orange)"/><rect x="32.5" y="37.5" width="55" height="39.5" rx="16.5" fill="var(--mascot-orange)"/><rect x="39.5" y="44" width="41" height="27.5" rx="10.5" fill="var(--mascot-cutout)"/><g class="mascot-eyes"><path d="M47.8 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/><path d="M64 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/></g><path d="M54.2 61.5c2.2 3.8 9.4 3.8 11.6 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.0" stroke-linecap="round"/><g class="mascot-hat"><path d="M35.5 34.5C40 16.5 64 9.5 85 18c4.2 1.8 7.5 6.8 9.4 13.5l-6.8 2.2c-2.2-5.5-5.2-8.2-9-8.5-8.5-.7-14.2 3.8-18.8 10.6z" fill="var(--mascot-orange)" stroke="var(--mascot-cutout)" stroke-width="2.4" stroke-linejoin="round"/><path d="M32.5 36.2c13.5-8.8 39-9.5 54-1.8 2.4 1.2 1.2 6.8-2.2 6.8-14.5-6.2-35.8-5.4-49.2 1.8-3.4 1.6-5.2-4.8-2.6-6.8z" fill="var(--mascot-orange)" stroke="var(--mascot-cutout)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="92.2" cy="36.2" r="5.6" fill="var(--mascot-cutout)" stroke="var(--mascot-orange)" stroke-width="3.0"/></g></svg>
+          <svg class="velora-bot header-bot" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="vbBodyH" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#dce4f0"/></linearGradient><linearGradient id="vbHatH" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fb7185"/><stop offset="45%" stop-color="#ef4444"/><stop offset="100%" stop-color="#b91c1c"/></linearGradient></defs><circle cx="60" cy="64" r="44" fill="rgba(249,115,22,0.12)"/><path d="M40 82h40a10 10 0 0 1 10 10v13a5 5 0 0 1-5 5H35a5 5 0 0 1-5-5V92a10 10 0 0 1 10-10z" fill="url(#vbBodyH)" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/><path d="M89 87c5.5 2 8.8 7.5 8.8 14a4.2 4.2 0 0 1-8.2 1c-.4-3.8-1.8-6.8-4.4-8.2z" fill="url(#vbBodyH)" stroke="#1e293b" stroke-width="2.2"/><path d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#f97316" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><g class="hdr-arm-wave"><path d="M36 88c-6.5.6-11.2-2.6-14-8.4l-5.6 3.1c4 8 10.8 12.2 20.2 12.2z" fill="url(#vbBodyH)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><g transform="translate(17 73)"><ellipse cx="1.8" cy="5.2" rx="5.2" ry="4.7" fill="url(#vbBodyH)" stroke="#1e293b" stroke-width="2"/><rect x="-6.2" y="-2.2" width="2.9" height="7.2" rx="1.45" transform="rotate(-30 -4.8 1)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="-2.1" y="-5.2" width="2.8" height="7.8" rx="1.4" transform="rotate(-10 -0.7 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="1.7" y="-5.4" width="2.8" height="8" rx="1.4" transform="rotate(8 3.1 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="5.3" y="-3.3" width="2.7" height="7" rx="1.35" transform="rotate(26 6.6 0)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/></g></g><rect x="49" y="79" width="22" height="4.5" rx="2.2" fill="#334155"/><line x1="30" y1="36" x2="30" y2="51" stroke="#cbd5e1" stroke-width="2.8" stroke-linecap="round"/><circle cx="30" cy="34" r="3.4" fill="#f97316" stroke="#1e293b" stroke-width="1.5"/><rect x="26.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="86.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="33" y="40" width="54" height="40" rx="16.5" fill="url(#vbBodyH)" stroke="#1e293b" stroke-width="2.5"/><rect x="40" y="46.5" width="40" height="27" rx="10.5" fill="#141923"/><path d="M46 50.5h14" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-linecap="round"/><ellipse cx="47.5" cy="64.5" rx="3.2" ry="1.8" fill="#fb923c" opacity="0.45"/><ellipse cx="72.5" cy="64.5" rx="3.2" ry="1.8" fill="#fb923c" opacity="0.45"/><path d="M47.8 59a4 4 0 0 1 7.8 0" fill="none" stroke="#fb923c" stroke-width="3" stroke-linecap="round"/><path d="M64.4 59a4 4 0 0 1 7.8 0" fill="none" stroke="#fb923c" stroke-width="3" stroke-linecap="round"/><path d="M54.5 64.2c2 3.8 9 3.8 11 0" fill="none" stroke="#fb923c" stroke-width="2.8" stroke-linecap="round"/><g class="mascot-hat"><path d="M36 39C40.5 21 63 13 84 21.5c4.5 1.8 7.5 6.8 9.2 13l-7.2 2.2c-2.2-5-5-7.4-8.8-7.7-8.4-.7-14 3.4-18.8 10z" fill="url(#vbHatH)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><path d="M33 40.5c13.5-8 38.5-8.5 53.5-1.2 2.2 1.1 1.2 6.6-2 6.6-14.2-5.6-35.2-5-48.8 1.5-3.4 1.5-5-4.7-2.7-6.9z" fill="#ffffff" stroke="#1e293b" stroke-width="2.1" stroke-linejoin="round"/><circle cx="91.5" cy="38.5" r="5.3" fill="#ffffff" stroke="#1e293b" stroke-width="2"/></g></svg>
         </div>
         <span id="brandEnRawSource" style="display:none !important;" aria-hidden="true"></span>
         <div class="brand-copy">
@@ -3782,6 +3718,7 @@
         </button>
       </div>
 
+      <div class="servers-collapse" id="serversCollapse">
       <div class="servers-filter-bar is-hidden-few" id="serversFilterBar">
         <div class="servers-search-wrap">
           <svg class="icon icon-sm servers-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -3823,6 +3760,7 @@
         <div class="servers-no-results" id="serversNoResults">
           <span id="lblNoFilterResults">سروری با این فیلتر پیدا نشد</span>
         </div>
+      </div>
       </div>
     </section>
 
@@ -4131,87 +4069,70 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         var svg = document.getElementById('garlandSvg');
         if (!svg) return;
         svg.replaceChildren();
+        var count = 36;
+        var step = 1440 / count;
+        var yWire = 4.5;
+        var ySag = 9.5;
         var wire = document.createElementNS(SVG_NS, 'path');
-        var segW = 240;
-        var count = 6;
-        var yPeak = 6;
-        var yCtrl = 50;
-        var d = 'M0,' + yPeak + ' ';
+        var d = 'M0,' + yWire + ' ';
         for (var i = 0; i < count; i++) {
-          var x1 = i * segW + segW * 0.5;
-          var x2 = (i + 1) * segW;
-          d += 'Q' + x1 + ',' + yCtrl + ' ' + x2 + ',' + yPeak + ' ';
+          var xStart = i * step;
+          var xEnd = (i + 1) * step;
+          var xMid = (xStart + xEnd) * 0.5;
+          d += 'Q' + xMid.toFixed(1) + ',' + ySag + ' ' + xEnd.toFixed(1) + ',' + yWire + ' ';
         }
         wire.setAttribute('d', d);
         wire.setAttribute('stroke', 'var(--garland-wire)');
-        wire.setAttribute('stroke-width', '1.8');
+        wire.setAttribute('stroke-width', '1.5');
         wire.setAttribute('fill', 'none');
         svg.appendChild(wire);
 
-        var palette = ['#ef4444', '#fbbf24', '#22c55e', '#fb923c', '#38bdf8'];
-        var stops = [0.14, 0.32, 0.50, 0.68, 0.86];
-        var idx = 0;
-        for (var s = 0; s < count; s++) {
-          for (var k = 0; k < stops.length; k++) {
-            var t = stops[k];
-            var cx = s * segW + t * segW;
-            var cy = (1 - t) * (1 - t) * yPeak + 2 * (1 - t) * t * yCtrl + t * t * yPeak;
-            var col = palette[idx % palette.length];
-            var delay = (idx * 0.13).toFixed(2) + 's';
+        // Exact 4-color Backpack fairy-light sequence: Red, Green, Gold, Sky Blue
+        var palette = ['#ef4444', '#22c55e', '#facc15', '#3b82f6'];
+        for (var b = 0; b < count; b++) {
+          var cx = (b + 0.5) * step;
+          var cyWire = (yWire + ySag) * 0.5;
+          var col = palette[b % palette.length];
 
-            var grp = document.createElementNS(SVG_NS, 'g');
-            grp.setAttribute('class', 'xmas-bulb-group');
-            grp.style.animationDelay = delay;
+          var grp = document.createElementNS(SVG_NS, 'g');
+          grp.setAttribute('class', 'xmas-bulb-group');
 
-            var halo = document.createElementNS(SVG_NS, 'circle');
-            halo.setAttribute('class', 'xmas-bulb-halo');
-            halo.setAttribute('cx', cx.toFixed(1));
-            halo.setAttribute('cy', (cy + 8.5).toFixed(1));
-            halo.setAttribute('r', '9.5');
-            halo.setAttribute('fill', col);
-            halo.style.animationDelay = delay;
-            grp.appendChild(halo);
+          var cap = document.createElementNS(SVG_NS, 'rect');
+          cap.setAttribute('x', (cx - 2.4).toFixed(1));
+          cap.setAttribute('y', (cyWire - 0.5).toFixed(1));
+          cap.setAttribute('width', '4.8');
+          cap.setAttribute('height', '4.4');
+          cap.setAttribute('rx', '1');
+          cap.setAttribute('fill', '#6b7280');
+          grp.appendChild(cap);
 
-            var cap = document.createElementNS(SVG_NS, 'rect');
-            cap.setAttribute('x', (cx - 2.6).toFixed(1));
-            cap.setAttribute('y', (cy - 0.5).toFixed(1));
-            cap.setAttribute('width', '5.2');
-            cap.setAttribute('height', '4.2');
-            cap.setAttribute('rx', '1');
-            cap.setAttribute('fill', '#4b5563');
-            grp.appendChild(cap);
+          var bulb = document.createElementNS(SVG_NS, 'ellipse');
+          bulb.setAttribute('class', 'xmas-bulb');
+          bulb.setAttribute('cx', cx.toFixed(1));
+          bulb.setAttribute('cy', (cyWire + 10.2).toFixed(1));
+          bulb.setAttribute('rx', '3.8');
+          bulb.setAttribute('ry', '6.6');
+          bulb.setAttribute('fill', col);
+          bulb.setAttribute('opacity', b % 2 === 0 ? '0.96' : '0.42');
+          grp.appendChild(bulb);
 
-            var bulb = document.createElementNS(SVG_NS, 'ellipse');
-            bulb.setAttribute('class', 'xmas-bulb');
-            bulb.setAttribute('cx', cx.toFixed(1));
-            bulb.setAttribute('cy', (cy + 8).toFixed(1));
-            bulb.setAttribute('rx', '3.3');
-            bulb.setAttribute('ry', '5.0');
-            bulb.setAttribute('fill', col);
-            bulb.style.animationDelay = delay;
-            grp.appendChild(bulb);
+          var spec = document.createElementNS(SVG_NS, 'ellipse');
+          spec.setAttribute('cx', (cx - 1.2).toFixed(1));
+          spec.setAttribute('cy', (cyWire + 8.0).toFixed(1));
+          spec.setAttribute('rx', '0.95');
+          spec.setAttribute('ry', '2.1');
+          spec.setAttribute('fill', 'rgba(255,255,255,0.42)');
+          grp.appendChild(spec);
 
-            var spec = document.createElementNS(SVG_NS, 'ellipse');
-            spec.setAttribute('cx', (cx - 1.1).toFixed(1));
-            spec.setAttribute('cy', (cy + 6.2).toFixed(1));
-            spec.setAttribute('rx', '0.9');
-            spec.setAttribute('ry', '1.8');
-            spec.setAttribute('fill', 'rgba(255,255,255,0.55)');
-            grp.appendChild(spec);
-
-            svg.appendChild(grp);
-            idx += 1;
-          }
+          svg.appendChild(grp);
         }
         startGarlandMotion();
       }
 
       var motionCtx = {
-        mm: null,
-        garlandTl: null,
-        splashTl: null,
-        ambientTweens: [],
-        spinMap: new WeakMap()
+        garlandTweens: [],
+        spinMap: new WeakMap(),
+        serversTween: null
       };
 
       function syncSpinner(el, active) {
@@ -4237,48 +4158,39 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       }
 
       function pauseAmbientMotion(paused) {
-        if (motionCtx.garlandTl) {
-          if (paused) motionCtx.garlandTl.pause();
-          else if (root.getAttribute('data-christmas') !== 'off' && !document.hidden) motionCtx.garlandTl.play();
-        }
+        motionCtx.garlandTweens.forEach(function(tw) {
+          if (!tw) return;
+          if (paused) tw.pause();
+          else if (root.getAttribute('data-christmas') !== 'off' && !document.hidden) tw.play();
+        });
+      }
+
+      function killGarlandMotion() {
+        motionCtx.garlandTweens.forEach(function(tw) { if (tw && tw.kill) tw.kill(); });
+        motionCtx.garlandTweens = [];
       }
 
       function startGarlandMotion() {
-        if (!window.gsap) return;
-        if (motionCtx.garlandTl) {
-          motionCtx.garlandTl.kill();
-          motionCtx.garlandTl = null;
-        }
-        if (prefersReducedMotion || root.getAttribute('data-christmas') === 'off') return;
-        var groups = document.querySelectorAll('#garlandSvg .xmas-bulb-group');
-        var bulbs = document.querySelectorAll('#garlandSvg .xmas-bulb');
-        var halos = document.querySelectorAll('#garlandSvg .xmas-bulb-halo');
-        if (!groups.length) return;
-        var tl = window.gsap.timeline({ repeat: -1, defaults: { ease: 'sine.inOut' } });
-        window.gsap.to(groups, {
-          y: 2.2,
-          rotation: 2.4,
-          duration: 1.9,
-          ease: 'sine.inOut',
-          stagger: { each: 0.11, repeat: -1, yoyo: true, from: 'start' }
+        killGarlandMotion();
+        if (!window.gsap || prefersReducedMotion || root.getAttribute('data-christmas') === 'off') return;
+        var evenBulbs = [];
+        var oddBulbs = [];
+        document.querySelectorAll('#garlandSvg .xmas-bulb').forEach(function(el, i) {
+          if (i % 2 === 0) evenBulbs.push(el);
+          else oddBulbs.push(el);
         });
-        window.gsap.to(bulbs, {
-          opacity: 0.56,
-          duration: 1.7,
-          ease: 'sine.inOut',
-          stagger: { each: 0.11, repeat: -1, yoyo: true, from: 'start' }
-        });
-        window.gsap.fromTo(halos,
-          { opacity: 0.12, scale: 0.86 },
-          {
-            opacity: 0.32,
-            scale: 1.08,
-            duration: 1.7,
-            ease: 'sine.inOut',
-            stagger: { each: 0.11, repeat: -1, yoyo: true, from: 'start' }
-          }
+        if (!evenBulbs.length) return;
+        // Pure opacity twinkle wave (bulbs stay 100% locked to their sockets on the wire!)
+        motionCtx.garlandTweens.push(
+          window.gsap.fromTo(evenBulbs,
+            { opacity: 0.98 },
+            { opacity: 0.36, duration: 1.85, ease: 'sine.inOut', stagger: { each: 0.08, repeat: -1, yoyo: true } }
+          ),
+          window.gsap.fromTo(oddBulbs,
+            { opacity: 0.36 },
+            { opacity: 0.98, duration: 1.85, ease: 'sine.inOut', stagger: { each: 0.08, repeat: -1, yoyo: true } }
+          )
         );
-        motionCtx.garlandTl = tl;
         if (document.hidden) pauseAmbientMotion(true);
       }
 
@@ -4374,16 +4286,16 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         var mmHdr = window.gsap.matchMedia();
         mmHdr.add('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)', function() {
           var mark = document.querySelector('.brand-mark');
-          var arm = document.querySelector('.brand-mark .header-arm');
+          var arm = document.querySelector('.brand-mark .hdr-arm-wave');
           if (!mark || !arm) return;
           var waveTw = null;
           function onEnter() {
             if (waveTw) waveTw.kill();
-            waveTw = window.gsap.to(arm, { rotation: 16, duration: 0.34, ease: 'sine.inOut', repeat: 3, yoyo: true, transformOrigin: '36px 85px' });
+            waveTw = window.gsap.to(arm, { rotation: 16, duration: 0.32, ease: 'sine.inOut', repeat: 3, yoyo: true, svgOrigin: '37 88' });
           }
           function onLeave() {
             if (waveTw) waveTw.kill();
-            window.gsap.to(arm, { rotation: 0, duration: 0.32, ease: 'power3.out', transformOrigin: '36px 85px' });
+            window.gsap.to(arm, { rotation: 0, duration: 0.30, ease: 'power3.out', svgOrigin: '37 88' });
           }
           mark.addEventListener('mouseenter', onEnter);
           mark.addEventListener('mouseleave', onLeave);
@@ -4709,7 +4621,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           try { localStorage.setItem('subChristmas', next); } catch (e) {}
           syncXmasBtn();
           if (next === 'on') { startSnow(); startGarlandMotion(); }
-          else { stopSnow(); if (motionCtx.garlandTl) { motionCtx.garlandTl.kill(); motionCtx.garlandTl = null; } }
+          else { stopSnow(); killGarlandMotion(); }
         });
       }
 
@@ -5708,15 +5620,73 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
       }
 
-      // Servers expand/collapse
+      // Servers expand/collapse (interruptible GSAP accordion + chevron spring + row stagger)
       var serversSection = document.querySelector('.links-section');
       var serversToggle = document.getElementById('serversToggle');
+      var serversCollapse = document.getElementById('serversCollapse');
+      var serversChevron = document.querySelector('.servers-chevron');
+      function setServersExpanded(exp, instant) {
+        if (!serversSection || !serversToggle || !serversCollapse) return;
+        serversToggle.setAttribute('aria-expanded', String(exp));
+        var hint = document.getElementById('lblServersHint');
+        if (hint) hint.textContent = exp ? translations[currentLang].hide_servers : translations[currentLang].view_servers;
+        if (motionCtx.serversTween) {
+          motionCtx.serversTween.kill();
+          motionCtx.serversTween = null;
+        }
+        if (!window.gsap || prefersReducedMotion || instant) {
+          serversSection.classList.toggle('is-expanded', exp);
+          serversCollapse.style.display = exp ? 'block' : 'none';
+          serversCollapse.style.height = exp ? 'auto' : '0px';
+          serversCollapse.style.opacity = exp ? '1' : '0';
+          if (serversChevron) serversChevron.style.transform = exp ? 'rotate(180deg)' : 'rotate(0deg)';
+          return;
+        }
+        if (exp) {
+          serversSection.classList.add('is-expanded');
+          serversCollapse.style.display = 'block';
+          var startH = serversCollapse.offsetHeight;
+          serversCollapse.style.height = 'auto';
+          var targetH = serversCollapse.scrollHeight;
+          serversCollapse.style.height = startH + 'px';
+          var rows = serversCollapse.querySelectorAll('.link-item:not(.is-filtered-out)');
+          var tl = window.gsap.timeline({
+            onComplete: function() {
+              serversCollapse.style.height = 'auto';
+              motionCtx.serversTween = null;
+            }
+          });
+          tl.to(serversCollapse, { height: targetH, opacity: 1, duration: 0.34, ease: 'power3.out' }, 0);
+          if (serversChevron) tl.to(serversChevron, { rotation: 180, duration: 0.36, ease: 'back.out(1.6)' }, 0);
+          if (rows.length) {
+            tl.fromTo(rows,
+              { y: 8, opacity: 0 },
+              { y: 0, opacity: 1, duration: 0.28, ease: 'power3.out', stagger: 0.024, clearProps: 'transform,opacity' },
+              0.04
+            );
+          }
+          motionCtx.serversTween = tl;
+        } else {
+          var curH = serversCollapse.offsetHeight;
+          serversCollapse.style.height = curH + 'px';
+          var tlC = window.gsap.timeline({
+            onComplete: function() {
+              serversSection.classList.remove('is-expanded');
+              serversCollapse.style.display = 'none';
+              serversCollapse.style.height = '0px';
+              motionCtx.serversTween = null;
+            }
+          });
+          tlC.to(serversCollapse, { height: 0, opacity: 0, duration: 0.24, ease: 'power3.out' }, 0);
+          if (serversChevron) tlC.to(serversChevron, { rotation: 0, duration: 0.26, ease: 'power3.out' }, 0);
+          motionCtx.serversTween = tlC;
+        }
+      }
       if (serversSection && serversToggle) {
+        if (serversSection.classList.contains('is-expanded')) setServersExpanded(true, true);
         serversToggle.addEventListener('click', function() {
-          var exp = serversSection.classList.toggle('is-expanded');
-          serversToggle.setAttribute('aria-expanded', String(exp));
-          var hint = document.getElementById('lblServersHint');
-          if (hint) hint.textContent = exp ? translations[currentLang].hide_servers : translations[currentLang].view_servers;
+          var isCurrentlyOpen = serversToggle.getAttribute('aria-expanded') === 'true';
+          setServersExpanded(!isCurrentlyOpen, false);
         });
       }
 
@@ -6888,19 +6858,13 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         closeModal('gamingDnsModal');
       };
 
-      // Exclusive Backpack-inspired GSAP splash choreography (100% GPU, zero linear, non-blocking)
+      // Continuous 60fps GSAP Velora Motion Graphic with Impact Frame (100% GPU, zero linear, non-blocking)
       const splashEl = document.getElementById('loadingSplash');
       const splashCard = document.getElementById('splashCard');
-      const splashGlow = document.getElementById('splashGlow');
       const splashRowConfig = document.getElementById('splashRowConfig');
       const splashRowDns = document.getElementById('splashRowDns');
       const splashBarConfig = document.getElementById('splashBarConfig');
       const splashBarDns = document.getElementById('splashBarDns');
-      const liquidRect = document.getElementById('splashLiquidRect');
-      const tracePaths = document.querySelectorAll('.mascot-trace');
-      const splashArm = document.querySelector('#splashAvatarWrap .mascot-arm-wave');
-      const splashEyes = document.querySelector('#splashAvatarWrap .mascot-eyes');
-      const splashDots = document.querySelectorAll('#splashParticles .sp-dot');
       let splashDismissed = false;
       let ambientSplashTweens = [];
 
@@ -6924,10 +6888,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           const cards = document.querySelectorAll('.topbar, .announce-card, .metrics-panel, .workspace-grid, .gaming-dns-card, .links-section, .sub-footer');
           window.gsap.timeline()
             .to(splashCard, { scale: 0.96, autoAlpha: 0, duration: 0.22, ease: 'power3.out' }, 0)
-            .to(splashEl, { autoAlpha: 0, duration: 0.28, ease: 'power3.out' }, 0.04)
+            .to(splashEl, { autoAlpha: 0, duration: 0.26, ease: 'power3.out' }, 0.04)
             .fromTo(cards,
               { y: 10, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.36, ease: 'power3.out', stagger: 0.03, clearProps: 'transform,opacity' },
+              { y: 0, opacity: 1, duration: 0.34, ease: 'power3.out', stagger: 0.03, clearProps: 'transform,opacity' },
               0.08
             );
         } else {
@@ -6944,62 +6908,100 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       }
 
       if (window.gsap && !prefersReducedMotion && splashEl) {
-        // Initialize GPU states immediately (zero flash, zero blank start)
-        window.gsap.set(liquidRect, { yPercent: 100 });
-        window.gsap.set(tracePaths, { strokeDashoffset: 100, opacity: 0.95 });
-        window.gsap.set([splashBarConfig, splashBarDns], { scaleX: 0 });
-        window.gsap.set(splashGlow, { scale: 0.72, opacity: 0.25 });
+        const g = window.gsap;
+        const botBody = splashEl.querySelector('.sp-bot-body');
+        const armWave = splashEl.querySelector('.sp-arm-wave');
+        const faceSleep = splashEl.querySelector('.sp-face-sleep');
+        const faceAwake = splashEl.querySelector('.sp-face-awake');
+        const faceReady = splashEl.querySelector('.sp-face-ready');
+        const vSlate = splashEl.querySelector('.sp-v-slate');
+        const vOrange = splashEl.querySelector('.sp-v-orange');
+        const dashRing = splashEl.querySelector('.sp-dash-ring');
+        const orbitComet = splashEl.querySelector('.sp-orbit-comet');
+        const readyRing = splashEl.querySelector('.sp-ready-ring');
+        const sonarRings = splashEl.querySelectorAll('.sp-sonar-ring');
+        const impactRing = splashEl.querySelector('.sp-impact-ring');
+        const impactFlash = splashEl.querySelector('.sp-impact-flash');
+        const impactRays = splashEl.querySelectorAll('.sp-impact-ray');
+        const readyAura = splashEl.querySelector('.sp-ready-aura');
+        const sigArcs = splashEl.querySelectorAll('.sp-sig-arc');
+        const sparkle1 = splashEl.querySelector('.sp-sparkle');
+        const sparkle2 = splashEl.querySelector('.sp-sparkle-2');
+        const antTip = splashEl.querySelector('.sp-antenna-tip');
 
-        // Ambient snow + orange embers floating organically (sine.inOut, zero linear)
-        splashDots.forEach(function(dot, i) {
-          const drift = (i % 2 === 0 ? 1 : -1) * (6 + (i % 4) * 3);
-          const startY = -6 + (i % 5) * 18;
-          window.gsap.set(dot, { y: startY, opacity: 0 });
-          const tw = window.gsap.to(dot, {
-            y: 122,
-            x: drift,
-            keyframes: [
-              { opacity: 0.85, duration: 0.35, ease: 'power2.out' },
-              { opacity: 0.65, duration: 0.55, ease: 'sine.inOut' },
-              { opacity: 0, duration: 0.35, ease: 'power2.out' }
-            ],
-            duration: 1.25 + (i % 4) * 0.22,
-            delay: (i * 0.08) % 0.6,
-            repeat: -1,
-            ease: 'sine.inOut'
-          });
-          ambientSplashTweens.push(tw);
-        });
+        // Frame 0 initial GPU state
+        g.set([splashBarConfig, splashBarDns], { scaleX: 0 });
+        g.set(faceSleep, { opacity: 1 });
+        g.set([faceAwake, faceReady, vOrange], { opacity: 0 });
+        g.set(vSlate, { opacity: 1 });
+        g.set(armWave, { rotation: -22, svgOrigin: '37 88' });
+        g.set(botBody, { scale: 0.96, y: 2, svgOrigin: '80 80' });
+        g.set(orbitComet, { opacity: 0, rotation: -35, svgOrigin: '80 80' });
+        g.set(readyRing, { strokeDashoffset: 100, opacity: 0 });
+        g.set(sonarRings, { scale: 0.72, opacity: 0, svgOrigin: '80 80' });
+        g.set(impactRing, { scale: 0.80, opacity: 0, svgOrigin: '80 80' });
+        g.set(impactFlash, { scale: 0.72, opacity: 0, svgOrigin: '80 80' });
+        g.set(impactRays, { scaleY: 0, opacity: 0, transformOrigin: '50% 100%' });
+        g.set(readyAura, { scale: 0.70, opacity: 0, svgOrigin: '80 80' });
+        g.set(sigArcs, { scale: 0.75, opacity: 0, svgOrigin: '50 58' });
+        g.set([sparkle1, sparkle2], { scale: 0.25, opacity: 0, rotation: -25, transformOrigin: '50% 50%' });
 
-        // Subtle robot breathing + lively spring hand wave + happy blink
-        ambientSplashTweens.push(window.gsap.to('#splashAvatarWrap', { y: -4, duration: 1.2, ease: 'sine.inOut', repeat: -1, yoyo: true }));
-        if (splashArm) {
-          ambientSplashTweens.push(window.gsap.fromTo(splashArm,
-            { rotation: -12 },
-            { rotation: 16, duration: 0.55, ease: 'sine.inOut', repeat: -1, yoyo: true, transformOrigin: '36px 85px' }
-          ));
-        }
-        if (splashEyes) {
-          ambientSplashTweens.push(window.gsap.to(splashEyes, { scaleY: 0.16, duration: 0.09, ease: 'power2.inOut', repeat: 1, yoyo: true, delay: 0.45, transformOrigin: '60px 55px' }));
-        }
+        // Continuous subtle dashed ring drift
+        ambientSplashTweens.push(g.to(dashRing, { rotation: 90, duration: 2.2, ease: 'sine.inOut', svgOrigin: '80 80' }));
 
-        // Master GSAP reveal timeline: crisp line-trace -> upward liquid orange fill -> fast-out bars -> instant reveal!
-        const master = window.gsap.timeline({ onComplete: finishSplashVisuals });
+        // Master Continuous 60fps Choreography + Impact Frame
+        const master = g.timeline({ onComplete: finishSplashVisuals });
+
+        // 1. Hairline progress bars: fast start -> silky slow landing (expo.out)
         master
-          .to(tracePaths, { strokeDashoffset: 0, duration: 0.52, ease: 'power3.out', stagger: 0.045 }, 0)
-          .to(splashBarConfig, { scaleX: 1, duration: 0.58, ease: 'expo.out' }, 0.02)
-          .to(splashBarDns, { scaleX: 1, duration: 0.72, ease: 'expo.out' }, 0.09)
-          .to(liquidRect, { yPercent: 0, duration: 0.68, ease: 'expo.out' }, 0.12)
-          .to(splashGlow, { scale: 1.06, opacity: 0.9, duration: 0.55, ease: 'power3.out' }, 0.18)
-          .to(tracePaths, { opacity: 0, duration: 0.22, ease: 'power2.out' }, 0.58)
-          .add(function() { if (splashRowConfig) splashRowConfig.classList.add('is-ok'); }, 0.60)
-          .add(function() { if (splashRowDns) splashRowDns.classList.add('is-ok'); }, 0.78)
+          .to(splashBarConfig, { scaleX: 1, duration: 0.64, ease: 'expo.out' }, 0.04)
+          .to(splashBarDns, { scaleX: 1, duration: 0.78, ease: 'expo.out' }, 0.12)
+
+          // 2. Wake-Up & Connecting Sweep (0.12s -> 0.50s)
+          .to(faceSleep, { opacity: 0, duration: 0.10, ease: 'power2.out' }, 0.12)
+          .to(faceAwake, { opacity: 1, duration: 0.14, ease: 'power2.out' }, 0.16)
+          .to(botBody, { scale: 1.0, y: -2, duration: 0.34, ease: 'back.out(1.7)', svgOrigin: '80 80' }, 0.14)
+          .to(armWave, { rotation: 16, duration: 0.26, ease: 'back.out(1.8)', svgOrigin: '37 88' }, 0.16)
+          .to(armWave, { rotation: -6, duration: 0.18, ease: 'sine.inOut', svgOrigin: '37 88' }, 0.42)
+          .to(armWave, { rotation: 18, duration: 0.18, ease: 'sine.inOut', svgOrigin: '37 88' }, 0.60)
+          .to(orbitComet, { opacity: 1, rotation: 210, duration: 0.64, ease: 'power2.inOut', svgOrigin: '80 80' }, 0.16)
+          .to(sigArcs, { opacity: 0.9, scale: 1.08, duration: 0.24, ease: 'power2.out', stagger: 0.08 }, 0.22)
+          .to(sigArcs, { opacity: 0, scale: 1.24, duration: 0.22, ease: 'power2.out', stagger: 0.06 }, 0.44)
+
+          // 3. Syncing Sonar + Sparkles + Anticipation Squeeze (0.48s -> 0.78s)
+          .to(sonarRings, { scale: 1.46, opacity: 0, keyframes: [{ opacity: 0.55, duration: 0.12, ease: 'power2.out' }, { opacity: 0, duration: 0.34, ease: 'power2.out' }], duration: 0.46, ease: 'power2.out', stagger: 0.11, svgOrigin: '80 80' }, 0.46)
+          .to(sparkle1, { scale: 1.15, opacity: 1, rotation: 12, duration: 0.24, ease: 'back.out(2.2)' }, 0.50)
+          .to(sparkle2, { scale: 1.05, opacity: 0.9, rotation: -10, duration: 0.22, ease: 'back.out(2.0)' }, 0.58)
+          .to(vSlate, { opacity: 0, duration: 0.16, ease: 'power2.out' }, 0.58)
+          .to(vOrange, { opacity: 1, duration: 0.18, ease: 'power2.out' }, 0.58)
+          .to(antTip, { fill: '#f97316', duration: 0.16, ease: 'power2.out' }, 0.58)
+          // Anticipation squeeze right before the impact hit!
+          .to(botBody, { scale: 0.92, y: 1, duration: 0.11, ease: 'power2.in', svgOrigin: '80 80' }, 0.69)
+
+          // 4. IMPACT FRAME (0.80s): Shockwave + 8 Radial Sparks + White-Orange Flash + Hero Overshoot Pop + 360deg Ring Snap!
+          .to(impactFlash, { scale: 1.24, opacity: 0.82, duration: 0.07, ease: 'expo.out', svgOrigin: '80 80' }, 0.80)
+          .to(impactFlash, { scale: 1.42, opacity: 0, duration: 0.18, ease: 'power3.out', svgOrigin: '80 80' }, 0.87)
+          .to(impactRing, { scale: 1.56, opacity: 0, keyframes: [{ opacity: 0.95, duration: 0.05, ease: 'expo.out' }, { opacity: 0, duration: 0.28, ease: 'expo.out' }], duration: 0.33, ease: 'expo.out', svgOrigin: '80 80' }, 0.80)
+          .to(impactRays, { scaleY: 1, opacity: 1, duration: 0.07, ease: 'expo.out' }, 0.80)
+          .to(impactRays, { scaleY: 0.15, opacity: 0, y: -12, duration: 0.24, ease: 'expo.out' }, 0.87)
+          .to(botBody, { scale: 1.09, y: -4, duration: 0.14, ease: 'back.out(2.6)', svgOrigin: '80 80' }, 0.80)
+          .to(botBody, { scale: 1.0, y: -1, duration: 0.20, ease: 'power3.out', svgOrigin: '80 80' }, 0.94)
+          .to(orbitComet, { opacity: 0, duration: 0.14, ease: 'power2.out' }, 0.80)
+          .to(dashRing, { opacity: 0, duration: 0.14, ease: 'power2.out' }, 0.80)
+          .to(readyRing, { opacity: 1, strokeDashoffset: 0, duration: 0.32, ease: 'expo.out' }, 0.80)
+          .to(readyAura, { scale: 1.04, opacity: 0.88, duration: 0.30, ease: 'power3.out', svgOrigin: '80 80' }, 0.80)
+          .to(faceAwake, { opacity: 0, duration: 0.08, ease: 'power2.out' }, 0.80)
+          .to(faceReady, { opacity: 1, duration: 0.14, ease: 'back.out(1.8)' }, 0.82)
+          .to(armWave, { rotation: -4, duration: 0.16, ease: 'sine.inOut', svgOrigin: '37 88' }, 0.80)
+          .to(armWave, { rotation: 16, duration: 0.18, ease: 'sine.inOut', svgOrigin: '37 88' }, 0.96)
+          .add(function() { if (splashRowConfig) splashRowConfig.classList.add('is-ok'); }, 0.82)
+          .add(function() { if (splashRowDns) splashRowDns.classList.add('is-ok'); }, 0.92)
+          .to([sparkle1, sparkle2], { scale: 0.6, opacity: 0, duration: 0.22, ease: 'power2.out' }, 0.98)
           .to({}, { duration: 0.16 });
       } else {
         finishSplashVisuals();
       }
-      // Hard fail-safe so the splash can never block access
-      setTimeout(finishSplashVisuals, 1400);
+      setTimeout(finishSplashVisuals, 1650);
     })();
   </script>
 </body>

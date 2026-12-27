@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 7, 0), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 8, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1532,18 +1532,21 @@ def run_tests() -> None:
                 "user-select: text;",
                 ".select-text",
                 "data:font/woff2;base64,",
-                "robot-mascot",
-                "mascot-arm-wave",
-                "splash-particles",
-                "splashLiquidClip",
-                "mascot-trace",
+                "velora-splash-svg",
+                "velora-bot",
+                "sp-impact-ring",
+                "sp-impact-ray",
+                "sp-ready-ring",
+                "sp-sonar-ring",
+                "serversCollapse",
+                "setServersExpanded",
                 "scrollbar-thumb",
                 "--ease-fast-slow:",
                 "--ease-spring:",
                 "gsap.timeline",
                 "gsap.matchMedia",
                 'id="brandEnRawSource"',
-                'viewBox="0 0 1440 76"',
+                'viewBox="0 0 1440 36"',
                 "grid-template-columns: minmax(0, 1fr);",
                 'id="loadingSplash"',
                 "splash-card",
@@ -1558,7 +1561,7 @@ def run_tests() -> None:
                 "@media (max-width: 380px)",
                 "env(safe-area-inset-bottom",
             ):
-                assert craft_tok in html_final, f"Missing v0.7.0 UI/motion/offline/security token: {craft_tok}"
+                assert craft_tok in html_final, f"Missing v0.8.0 UI/motion/offline/security token: {craft_tok}"
             for cdn_tok in (
                 "https://fonts.googleapis.com",
                 "https://fonts.gstatic.com",
@@ -1566,8 +1569,9 @@ def run_tests() -> None:
                 'class="santa-hat"',
                 "data:image/webp;base64,",
                 "splash-pip",
+                "var(--var(",
             ):
-                assert cdn_tok not in html_final, f"Removed external CDN/legacy token still present: {cdn_tok}"
+                assert cdn_tok not in html_final, f"Removed external CDN/legacy/broken token still present: {cdn_tok}"
             assert "@media (min-width: 769px)" in html_final and "right: 16px;" in html_final
             transformed_ok = render_dns_configs.transform_sub_html(
                 html_final, enable=True, api_port="", api_base_url="https://dns.example.net"
