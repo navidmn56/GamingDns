@@ -1602,6 +1602,71 @@ setup_foreign_sni() {
   echo "============================================================"
 }
 
+setup_foreign_wizard() {
+  local repo_dir="$1"
+  echo ""
+  echo "${C_BCYAN}${C_BOLD}── Foreign Server Setup ──${C_RESET}"
+  echo "  What should be installed on THIS Foreign server?"
+  echo "    ${C_GREEN}1)${C_RESET} Combined: 3X-UI Panel + SNI Proxy  ${C_DIM}(2-Server Mode; needs TCP :443 free)${C_RESET}"
+  echo "    ${C_GREEN}2)${C_RESET} 3X-UI Panel Only                   ${C_DIM}(3-Server Mode; read-only x-ui.db + sub UI)${C_RESET}"
+  echo "    ${C_GREEN}3)${C_RESET} SNI Proxy Only                     ${C_DIM}(3-Server Mode; dedicated Nginx :443 + 10 GB meter)${C_RESET}"
+  echo "    ${C_DIM}0) Back / Cancel${C_RESET}"
+  echo ""
+  local mode_opt=""
+  read -r -p "  Select mode [1-3]: " mode_opt </dev/tty
+  case "${mode_opt}" in
+    0|"") return 0 ;;
+    1|2|3) ;;
+    *) echo "${C_RED}Invalid selection.${C_RESET}"; return 1 ;;
+  esac
+  local pasted_tok=""
+  read -r -p "  Paste Pairing Token from Iran step [1] (Enter for manual setup): " pasted_tok </dev/tty
+  pasted_tok="$(echo "${pasted_tok}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
+  case "${mode_opt}" in
+    1) setup_foreign_sni "${repo_dir}" "${pasted_tok}" ;;
+    2) setup_foreign "${repo_dir}" "${pasted_tok}" ;;
+    3) setup_sni "${repo_dir}" "${pasted_tok}" ;;
+  esac
+}
+
+diagnostics_menu() {
+  local repo_dir="$1"
+  echo ""
+  echo "${C_BCYAN}${C_BOLD}── Test, Status & Logs ──${C_RESET}"
+  echo "    ${C_CYAN}1)${C_RESET} Full Connection, Ping & Games Test ${C_DIM}(2-Server / 3-Server Auto-Detect)${C_RESET}"
+  echo "    ${C_CYAN}2)${C_RESET} Local Status & VPN Conflict Check  ${C_DIM}(Services, Ports, ipset & x-ui.db)${C_RESET}"
+  echo "    ${C_CYAN}3)${C_RESET} View Logs & Error Details          ${C_DIM}(Redacted Setup & Service Logs)${C_RESET}"
+  echo "    ${C_DIM}0) Back / Cancel${C_RESET}"
+  echo ""
+  local sub_opt=""
+  read -r -p "  Select option: " sub_opt </dev/tty
+  case "${sub_opt}" in
+    1) run_3server_test "${repo_dir}" ;;
+    2) show_status "${repo_dir}" ;;
+    3) show_logs "${repo_dir}" ;;
+    0|"") return 0 ;;
+    *) echo "${C_RED}Invalid selection.${C_RESET}"; return 1 ;;
+  esac
+}
+
+toggle_service_menu() {
+  local repo_dir="$1"
+  echo ""
+  echo "${C_BCYAN}${C_BOLD}── Pause / Resume Service ──${C_RESET}"
+  echo "    ${C_YELLOW}1)${C_RESET} Pause Service Temporarily          ${C_DIM}(Stop DNS/SNI & Hide Card — Keep Config)${C_RESET}"
+  echo "    ${C_GREEN}2)${C_RESET} Resume Service                     ${C_DIM}(Restart Services & Show Card)${C_RESET}"
+  echo "    ${C_DIM}0) Back / Cancel${C_RESET}"
+  echo ""
+  local tog_opt=""
+  read -r -p "  Select option: " tog_opt </dev/tty
+  case "${tog_opt}" in
+    1) disable_service ;;
+    2) enable_service "${repo_dir}" ;;
+    0|"") return 0 ;;
+    *) echo "${C_RED}Invalid selection.${C_RESET}"; return 1 ;;
+  esac
+}
+
 remote_iran_admin_call() {
   local endpoint="$1"
   local payload_json="$2"
@@ -1722,7 +1787,7 @@ update_service() {
 
   if [[ "${has_iran}" -eq 0 && "${has_foreign}" -eq 0 && "${has_sni}" -eq 0 ]]; then
     echo "${C_YELLOW}[!] No GamingDns role is installed on this server yet.${C_RESET}"
-    echo "    Run setup options 1, 2, 3, or 4 first."
+    echo "    Run setup options 1 or 2 first."
     return 0
   fi
 
@@ -1772,14 +1837,26 @@ update_service() {
     fwd_parsed="$(python3 - <<'PYEOF'
 import re
 from pathlib import Path
+PROV = {
+    "1.1.1.1": "cloudflare", "1.0.0.1": "cloudflare",
+    "9.9.9.9": "quad9", "149.112.112.112": "quad9",
+    "8.8.8.8": "google", "8.8.4.4": "google",
+    "208.67.222.222": "opendns", "208.67.220.220": "opendns",
+    "94.140.14.14": "adguard", "94.140.15.15": "adguard",
+}
 p = Path("/etc/unbound/unbound.conf.d/gaming-dns.conf")
 if not p.is_file():
     print("0"); print(""); raise SystemExit(0)
 txt = p.read_text(encoding="utf-8", errors="ignore")
 dot = "1" if re.search(r"^\s*forward-tls-upstream:\s*yes\b", txt, re.M | re.I) else "0"
 addrs = re.findall(r"^\s*forward-addr:\s*(\S+)", txt, re.M)
-print(dot)
-print(",".join(addrs))
+provs = {PROV.get(a.split("@", 1)[0].split("#", 1)[0].strip(), a.split("@", 1)[0].strip()) for a in addrs}
+# Auto-reprobe legacy mixed-provider upstreams (e.g. OpenDNS + Quad9) so DNS leak shows 1 clean provider.
+if len(provs) != 1:
+    print("0"); print("")
+else:
+    print(dot)
+    print(",".join(addrs))
 PYEOF
 )"
     dot_ok="$(echo "${fwd_parsed}" | sed -n '1p')"
@@ -2035,19 +2112,20 @@ EOF
         test_rc=$?
       fi
     else
-      echo "${C_DIM}(Tip: run option 6 to execute the full cross-server ping/games test with all server IPs.)${C_RESET}"
+      echo "${C_DIM}(Tip: run option 4 to execute the full cross-server ping/games test with all server IPs.)${C_RESET}"
     fi
   fi
 
-  local health_badge="${C_GREEN}${C_BOLD}ALL HEALTHY${C_RESET}"
-  [[ "${test_rc}" -ne 0 ]] && health_badge="${C_YELLOW}${C_BOLD}CHECK REPORT ABOVE${C_RESET}"
+  local remote_badge="${C_GREEN}${C_BOLD}✔ ALL SERVERS WORKING${C_RESET}"
+  [[ "${test_rc}" -ne 0 ]] && remote_badge="${C_YELLOW}${C_BOLD}⚠ Local update succeeded — a remote server (e.g. offline SNI) needs attention${C_RESET}"
   echo ""
   echo "════════════════════════════════════════════════════════════"
   echo "  ${C_GREEN}${C_BOLD}✔ Update Summary${C_RESET}"
   echo "  Server Role  : ${C_BOLD}${role_txt}${C_RESET}"
   echo "  Version      : ${old_ver:-legacy} [${old_rev:-?}] → v${new_ver} [${new_rev}]"
   echo "  Sub Template : ${sub_updated}"
-  echo "  Health Check : ${health_badge}"
+  echo "  Local Update : ${C_GREEN}${C_BOLD}✔ SUCCESS${C_RESET} ${C_DIM}(code, configs & local services updated)${C_RESET}"
+  echo "  Remote Check : ${remote_badge}"
   echo "  Shortcut     : Run ${C_BCYAN}gaming-dns${C_RESET} anytime to open this panel"
   echo "════════════════════════════════════════════════════════════"
 }
@@ -2259,16 +2337,16 @@ print_banner() {
   local upd_plain="" upd_badge=""
   case "${UPDATE_STATE}" in
     NEW_VERSION)
-      upd_plain="UPDATE AVAILABLE: v${inst_ver} -> v${latest_ver} (Option 5)"
-      upd_badge="${C_YELLOW}${C_BOLD}UPDATE AVAILABLE: v${inst_ver} -> v${latest_ver} (Option 5)${C_RESET}"
+      upd_plain="UPDATE AVAILABLE: v${inst_ver} -> v${latest_ver} (Option 3)"
+      upd_badge="${C_YELLOW}${C_BOLD}UPDATE AVAILABLE: v${inst_ver} -> v${latest_ver} (Option 3)${C_RESET}"
       ;;
     LEGACY_UNVERSIONED)
-      upd_plain="UPDATE AVAILABLE: legacy -> v${latest_ver} (Option 5)"
-      upd_badge="${C_YELLOW}${C_BOLD}UPDATE AVAILABLE: legacy -> v${latest_ver} (Option 5)${C_RESET}"
+      upd_plain="UPDATE AVAILABLE: legacy -> v${latest_ver} (Option 3)"
+      upd_badge="${C_YELLOW}${C_BOLD}UPDATE AVAILABLE: legacy -> v${latest_ver} (Option 3)${C_RESET}"
       ;;
     NEW_PATCH)
-      upd_plain="New update ready (${inst_rev} -> ${rev}) (Option 5)"
-      upd_badge="${C_BCYAN}${C_BOLD}New update ready (${inst_rev} -> ${rev}) (Option 5)${C_RESET}"
+      upd_plain="New update ready (${inst_rev} -> ${rev}) (Option 3)"
+      upd_badge="${C_BCYAN}${C_BOLD}New update ready (${inst_rev} -> ${rev}) (Option 3)${C_RESET}"
       ;;
     UP_TO_DATE)
       upd_plain="Up to date (v${inst_ver})"
@@ -2401,8 +2479,18 @@ show_logs() {
 
 main() {
   require_root
+  local old_self_sha="" new_self_sha=""
+  if [[ -n "${SCRIPT_PATH}" && -f "${SCRIPT_PATH}" ]]; then
+    old_self_sha="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${SCRIPT_PATH}" 2>/dev/null || true)"
+  fi
   local repo_dir
   repo_dir="$(ensure_repo_sources)"
+  if [[ -z "${GAMING_DNS_REEXEC:-}" && "${repo_dir}" == "${SRC_DIR}" && -f "${SRC_DIR}/install.sh" && -n "${old_self_sha}" ]]; then
+    new_self_sha="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "${SRC_DIR}/install.sh" 2>/dev/null || true)"
+    if [[ -n "${new_self_sha}" && "${new_self_sha}" != "${old_self_sha}" ]]; then
+      GAMING_DNS_REEXEC=1 exec bash "${SRC_DIR}/install.sh" "$@"
+    fi
+  fi
 
   local action=""
   local token=""
@@ -2457,55 +2545,43 @@ EOF
       upd_tag=" ${C_YELLOW}${C_BOLD}[UPDATE]${C_RESET}"
     fi
     echo ""
-    echo "  ${C_BCYAN}${C_BOLD}Setup (2-Server: 1 → 2  |  3-Server: 1 → 3 → 4)${C_RESET}"
-    echo "    ${C_GREEN}1)${C_RESET} Setup Iran DNS Server            ${C_DIM}(DNS :53 + DoH/Edge :443 + Firewall)${C_RESET}"
-    echo "    ${C_GREEN}2)${C_RESET} Setup Foreign + SNI Combined     ${C_DIM}(2-Server Mode: Panel & SNI on 1 Server)${C_RESET}"
-    echo "    ${C_GREEN}3)${C_RESET} Setup Foreign 3X-UI Server Only  ${C_DIM}(3-Server Mode: Panel Separate)${C_RESET}"
-    echo "    ${C_GREEN}4)${C_RESET} Setup Destination SNI Proxy Only ${C_DIM}(3-Server Mode: SNI Separate)${C_RESET}"
-    echo ""
-    echo "  ${C_BCYAN}${C_BOLD}Maintenance & Diagnostics${C_RESET}"
-    echo "    ${C_MAGENTA}5)${C_RESET} Update to Latest Version${upd_tag}         ${C_DIM}(GitHub In-Place + Auto Health Check)${C_RESET}"
-    echo "    ${C_CYAN}6)${C_RESET} Full Connection & Ping Test      ${C_DIM}(2-Server / 3-Server Auto-Detect)${C_RESET}"
-    echo "    ${C_CYAN}7)${C_RESET} Local Status & DNS Health        ${C_DIM}(Services, Ports, ipset & VPN Check)${C_RESET}"
-    echo "    ${C_CYAN}8)${C_RESET} View Logs & Error Details        ${C_DIM}(Redacted Setup & Service Logs)${C_RESET}"
-    echo ""
-    echo "  ${C_BCYAN}${C_BOLD}Service Control & Removal${C_RESET}"
-    echo "    ${C_YELLOW}9)${C_RESET} Pause Service Temporarily        ${C_DIM}(Stop DNS & Hide Card — Keep Config)${C_RESET}"
-    echo "    ${C_YELLOW}10)${C_RESET} Resume Service                  ${C_DIM}(Restart Services & Show Card)${C_RESET}"
-    echo "    ${C_RED}11)${C_RESET} Complete Uninstall              ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
+    echo "    ${C_GREEN}1)${C_RESET} Setup Iran Server            ${C_DIM}(DNS :53 + DoH/Edge :443 + Firewall)${C_RESET}"
+    echo "    ${C_GREEN}2)${C_RESET} Setup Foreign Server         ${C_DIM}(3X-UI Panel / SNI Proxy / Combined 2-Server)${C_RESET}"
+    echo "    ${C_MAGENTA}3)${C_RESET} Update to Latest Version${upd_tag}     ${C_DIM}(GitHub In-Place + Auto Health Check)${C_RESET}"
+    echo "    ${C_CYAN}4)${C_RESET} Test, Status & Logs          ${C_DIM}(Connection, Ping, Games, VPN Check & Logs)${C_RESET}"
+    echo "    ${C_YELLOW}5)${C_RESET} Pause / Resume Service       ${C_DIM}(Temporarily Stop or Restart Service)${C_RESET}"
+    echo "    ${C_RED}6)${C_RESET} Complete Uninstall           ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
     echo ""
     echo "    ${C_DIM}0) Exit${C_RESET}"
     echo "  ${C_DIM}────────────────────────────────────────────────────────────────${C_RESET}"
     read -r -p "  ${C_BOLD}Select option:${C_RESET} " opt </dev/tty
     case "${opt}" in
-      1)  action="iran" ;;
-      2)  action="foreign_sni" ;;
-      3)  action="foreign" ;;
-      4)  action="sni" ;;
-      5)  action="update" ;;
-      6)  action="test" ;;
-      7)  action="status" ;;
-      8)  action="logs" ;;
-      9)  action="disable" ;;
-      10) action="enable" ;;
-      11) action="uninstall" ;;
-      0)  exit 0 ;;
-      *)  echo "${C_RED}Invalid option!${C_RESET}"; exit 1 ;;
+      1) action="iran" ;;
+      2) action="foreign_wizard" ;;
+      3) action="update" ;;
+      4) action="diag_menu" ;;
+      5) action="toggle_menu" ;;
+      6) action="uninstall" ;;
+      0) exit 0 ;;
+      *) echo "${C_RED}Invalid option!${C_RESET}"; exit 1 ;;
     esac
   fi
 
   case "${action}" in
-    iran)        setup_iran "${repo_dir}" "${token}" ;;
-    foreign_sni) setup_foreign_sni "${repo_dir}" "${token}" ;;
-    foreign)     setup_foreign "${repo_dir}" "${token}" ;;
-    sni)         setup_sni "${repo_dir}" "${token}" ;;
-    update)      update_service "${repo_dir}" ;;
-    test)        run_3server_test "${repo_dir}" ;;
-    status)      show_status "${repo_dir}" ;;
-    logs)        show_logs "${repo_dir}" ;;
-    disable)     disable_service ;;
-    enable)      enable_service "${repo_dir}" ;;
-    uninstall)   uninstall_service "${both}" ;;
+    iran)           setup_iran "${repo_dir}" "${token}" ;;
+    foreign_wizard) setup_foreign_wizard "${repo_dir}" ;;
+    foreign_sni)    setup_foreign_sni "${repo_dir}" "${token}" ;;
+    foreign)        setup_foreign "${repo_dir}" "${token}" ;;
+    sni)            setup_sni "${repo_dir}" "${token}" ;;
+    update)         update_service "${repo_dir}" ;;
+    diag_menu)      diagnostics_menu "${repo_dir}" ;;
+    toggle_menu)    toggle_service_menu "${repo_dir}" ;;
+    test)           run_3server_test "${repo_dir}" ;;
+    status)         show_status "${repo_dir}" ;;
+    logs)           show_logs "${repo_dir}" ;;
+    disable)        disable_service ;;
+    enable)         enable_service "${repo_dir}" ;;
+    uninstall)      uninstall_service "${both}" ;;
   esac
 }
 

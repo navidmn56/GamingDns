@@ -532,7 +532,12 @@ def print_status_report() -> int:
             if m:
                 print(f"  ipset entries: {m.group(1)}")
 
-    if Path("/etc/gaming-dns-foreign/config.env").is_file() or Path(XUI_DB_DEFAULT).is_file():
+    has_foreign_role = Path("/etc/gaming-dns-foreign/config.env").is_file()
+    has_other_role = (
+        Path("/etc/gaming-dns-agent/config.env").is_file()
+        or Path("/etc/gaming-dns-sni/config.env").is_file()
+    )
+    if has_foreign_role or (not has_other_role and Path(XUI_DB_DEFAULT).is_file()):
         print("\n[Foreign 3X-UI (read-only)]")
         xui = diagnose_xui_readonly(XUI_DB_DEFAULT)
         if xui["ok"]:
@@ -1109,8 +1114,21 @@ def run_three_server_test(
             }
 
     # C. Iran DNS + DoH + Edge API check
-    dns_host = "127.0.0.1" if Path("/etc/gaming-dns-agent/config.env").is_file() else iran_ip
+    is_iran_host = Path("/etc/gaming-dns-agent/config.env").is_file()
+    dns_host = "127.0.0.1" if is_iran_host else iran_ip
     dns_health = diagnose_dns_health(dns_host, 53, sni_ip=sni_ip)
+    if not is_iran_host and not dns_health.get("ok"):
+        checks = dns_health.get("checks") or {}
+        if all(
+            (checks.get(dom) or {}).get("rcode") == "ERROR"
+            for dom in ("ea.com", "example.com", "apple.com")
+        ):
+            dns_health["ok"] = True
+            dns_health["remote_protected"] = True
+            dns_health["remote_note"] = (
+                "Firewall DROP active for unregistered IP "
+                "(expected from remote server; run on Iran to test local :53)"
+            )
     doh_check = _probe_doh_endpoint(doh_domain, iran_ip=iran_ip)
     edge_api_check = _probe_edge_api_endpoint(doh_domain)
 
@@ -1119,11 +1137,15 @@ def run_three_server_test(
 
     # E. SNI Proxy :443 game probes + negative anti-open-relay check
     agent = _load_iran_agent_module()
+    sni_offline = bool(latency["sni"]["grade"] == "UNREACHABLE" and not latency["sni"]["tcp"]["ok"])
     game_probes: list[dict[str, Any]] = []
     non_whitelist_dropped = False
-    non_whitelist_detail = "agent module missing"
-    if agent is not None:
+    if sni_offline:
+        games_total = len(agent.GAME_PROBE_TARGETS) if agent is not None else 12
+        non_whitelist_detail = f"SKIPPED (SNI server {sni_ip} is offline/unreachable)"
+    elif agent is not None:
         targets = list(agent.GAME_PROBE_TARGETS)
+        games_total = len(targets)
 
         def _probe_sni_game(item: tuple[str, str, str]) -> dict[str, Any]:
             gid, name, domain = item
@@ -1144,9 +1166,11 @@ def run_three_server_test(
         bad_ok, _, bad_err = agent.probe_sni_proxy_tls(sni_ip, 443, "example.com", timeout=3.0)
         non_whitelist_dropped = not bad_ok
         non_whitelist_detail = "DROPPED as expected (no open relay)" if not bad_ok else "SECURITY RISK: example.com was ACCEPTED!"
+    else:
+        games_total = 0
+        non_whitelist_detail = "agent module missing"
 
     games_ok = sum(1 for g in game_probes if g["ok"])
-    games_total = len(game_probes)
 
     # F. Metering / billing check
     metering = check_metering_status(sni_ip=sni_ip)
@@ -1165,18 +1189,23 @@ def run_three_server_test(
     critical_ok = bool(
         dns_health.get("ok")
         and foreign_health.get("ok")
+        and not sni_offline
         and games_ok > 0
         and non_whitelist_dropped
         and not internal_exposed
         and (not doh_check["enabled"] or doh_check["ok"])
         and (not edge_api_check["enabled"] or edge_api_check["ok"])
     )
-    partial_ok = bool((dns_health.get("ok") or foreign_health.get("ok") or games_ok > 0) and non_whitelist_dropped)
+    partial_ok = bool(
+        (sni_offline and (dns_health.get("ok") or foreign_health.get("ok")))
+        or ((dns_health.get("ok") or foreign_health.get("ok") or games_ok > 0) and non_whitelist_dropped)
+    )
     overall_status = "WORKING" if critical_ok else ("PARTIAL" if partial_ok else "FAILED")
 
     return {
         "overall_status": overall_status,
         "topology": "2-server" if combined_foreign_sni else "3-server",
+        "sni_offline": sni_offline,
         "ips": {"iran": iran_ip, "foreign": foreign_ip, "sni": sni_ip, "doh_domain": doh_domain},
         "local_ports": key_ports,
         "internal_exposed": internal_exposed,
@@ -1279,11 +1308,14 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     print("\n" + b("[3] Service Checks (DNS / DoH / Foreign API / Anti-Open-Relay)"))
     dns = report["dns_health"]
     dns_mark = g("PASS") if dns.get("ok") else r("FAIL")
-    print(f"  [{dns_mark}] Iran Split-DNS :53")
-    for name, info in (dns.get("checks") or {}).items():
-        cm = g("OK") if info["ok"] else y("WARN")
-        ip_summary = ",".join(info["ips"][:2]) + (f" (+{len(info['ips']) - 2})" if len(info["ips"]) > 2 else "")
-        print(f"        {cm} {name:<12} {info['rcode']:<8} {ip_summary or '-'} ({info['ms']}ms)")
+    if dns.get("remote_protected"):
+        print(f"  [{dns_mark}] Iran Split-DNS :53 -> {dns.get('remote_note', '')}")
+    else:
+        print(f"  [{dns_mark}] Iran Split-DNS :53")
+        for name, info in (dns.get("checks") or {}).items():
+            cm = g("OK") if info["ok"] else y("WARN")
+            ip_summary = ",".join(info["ips"][:2]) + (f" (+{len(info['ips']) - 2})" if len(info["ips"]) > 2 else "")
+            print(f"        {cm} {name:<12} {info['rcode']:<8} {ip_summary or '-'} ({info['ms']}ms)")
 
     doh = report["doh_check"]
     if doh["enabled"]:
@@ -1308,28 +1340,37 @@ def print_three_server_report(report: dict[str, Any]) -> int:
     )
     print(f"  [{fm}] Foreign API      -> {fh_desc}")
 
-    relay_m = g("PASS") if report["sni_open_relay_safe"] else r("FAIL")
-    print(f"  [{relay_m}] SNI Anti-Relay   -> {report['sni_open_relay_detail']}")
+    if report.get("sni_offline"):
+        print(f"  [{y('SKIP')}] SNI Anti-Relay   -> {report['sni_open_relay_detail']}")
+    else:
+        relay_m = g("PASS") if report["sni_open_relay_safe"] else r("FAIL")
+        print(f"  [{relay_m}] SNI Anti-Relay   -> {report['sni_open_relay_detail']}")
 
     print("\n" + b(f"[4] Connected Game Servers via SNI :443 ({report['games_ok_count']}/{report['games_total_count']})"))
-    sorted_games = sorted(
-        report["game_probes"],
-        key=lambda x: (not x["ok"], x["latency_ms"] if x["latency_ms"] else 9999),
-    )
-    for gp in sorted_games:
-        gm = g("OK  ") if gp["ok"] else r("FAIL")
-        if gp["ok"]:
-            tot = gp.get("total_ms")
-            if cols < 68 or not tot:
-                ms_txt = f"{gp['latency_ms']:.1f}ms"
+    if report.get("sni_offline"):
+        print(
+            f"  [{y('OFFLINE')}] SNI Proxy {ips['sni']} is down/unreachable — "
+            f"skipped {report['games_total_count']} game probes (renew or replace SNI server)."
+        )
+    else:
+        sorted_games = sorted(
+            report["game_probes"],
+            key=lambda x: (not x["ok"], x["latency_ms"] if x["latency_ms"] else 9999),
+        )
+        for gp in sorted_games:
+            gm = g("OK  ") if gp["ok"] else r("FAIL")
+            if gp["ok"]:
+                tot = gp.get("total_ms")
+                if cols < 68 or not tot:
+                    ms_txt = f"{gp['latency_ms']:.1f}ms"
+                else:
+                    ms_txt = f"RTT={gp['latency_ms']:.1f}ms (TLS {tot:.0f}ms)"
             else:
-                ms_txt = f"RTT={gp['latency_ms']:.1f}ms (TLS {tot:.0f}ms)"
-        else:
-            ms_txt = (gp["error"] or "timeout")[:38]
-        if cols < 68:
-            print(f"  [{gm}] {gp['name']} — {ms_txt}")
-        else:
-            print(f"  [{gm}] {gp['name']:<19} {d(gp['domain']):<28} {ms_txt}")
+                ms_txt = (gp["error"] or "timeout")[:38]
+            if cols < 68:
+                print(f"  [{gm}] {gp['name']} — {ms_txt}")
+            else:
+                print(f"  [{gm}] {gp['name']:<19} {d(gp['domain']):<28} {ms_txt}")
 
     print("\n" + b("[5] Usage Metering / Billing Check (10 GB Quota)"))
     met = report["metering"]

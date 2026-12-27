@@ -37,15 +37,26 @@
 @direct download.nvidia.com
 @direct us.download.nvidia.com
 @direct international.download.nvidia.com
+@direct stagegeforce.geforce.com
+@direct gfwsl.stagegeforce.geforce.com
 
-# --- Steam / Valve (CS2, Dota 2, Steam Store & Community APIs) ---
+# --- Steam / Valve (CS2, Dota 2, Steam Store, CM WebSockets & SDR Config APIs) ---
 steampowered.com
+steamgames.com
 steamcommunity.com
 steamstatic.com
 steamserver.net
+steam-chat.com
+steamusercontent.com
+steam-api.com
+s.team
+valve.net
 valvesoftware.com
 csgo.com
 counter-strike.net
+dota2.com
+dota2.net
+underlords.com
 
 # --- Riot Games (Valorant, League of Legends, TFT) ---
 riotgames.com
@@ -214,7 +225,6 @@ efootball.konami.net
 take2games.com
 2k.com
 nba2k.com
-dota2.com
 warcraft.com
 worldofwarcraft.com
 kurogames.com

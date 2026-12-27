@@ -1649,8 +1649,65 @@ def _evaluate_upstream(query_fn: Any, label: str, spec: str) -> dict[str, Any]:
     }
 
 
+UPSTREAM_PROVIDER_MAP: dict[str, str] = {
+    "1.1.1.1": "cloudflare",
+    "1.0.0.1": "cloudflare",
+    "9.9.9.9": "quad9",
+    "149.112.112.112": "quad9",
+    "8.8.8.8": "google",
+    "8.8.4.4": "google",
+    "208.67.222.222": "opendns",
+    "208.67.220.220": "opendns",
+    "94.140.14.14": "adguard",
+    "94.140.15.15": "adguard",
+}
+PROVIDER_TIEBREAK_ORDER: dict[str, int] = {
+    "cloudflare": 0,
+    "quad9": 1,
+    "google": 2,
+    "opendns": 3,
+    "adguard": 4,
+}
+
+
+def upstream_provider_name(spec: str) -> str:
+    ip_part = spec.split("@", 1)[0].split("#", 1)[0].strip()
+    return UPSTREAM_PROVIDER_MAP.get(ip_part, ip_part)
+
+
+def select_single_provider_upstreams(results: list[dict[str, Any]], max_addrs: int = 2) -> list[str]:
+    """Pick verified upstreams from ONE single fastest provider to minimize scattered DNS-leak countries."""
+    ok_rows = [r for r in results if r.get("ok") and r.get("spec")]
+    if not ok_rows:
+        return []
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in ok_rows:
+        prov = upstream_provider_name(str(row["spec"]))
+        grouped.setdefault(prov, []).append(row)
+
+    def _prov_rank(item: tuple[str, list[dict[str, Any]]]) -> tuple[float, int, str]:
+        prov, rows = item
+        best_ms = min(float(r.get("latency_ms") or 9999.0) for r in rows)
+        return (best_ms, PROVIDER_TIEBREAK_ORDER.get(prov, 99), prov)
+
+    _, best_rows = min(grouped.items(), key=_prov_rank)
+    best_rows.sort(key=lambda r: float(r.get("latency_ms") or 9999.0))
+    chosen: list[str] = []
+    seen_ips: set[str] = set()
+    for row in best_rows:
+        spec = str(row["spec"])
+        ip_part = spec.split("@", 1)[0].split("#", 1)[0].strip()
+        if ip_part in seen_ips:
+            continue
+        seen_ips.add(ip_part)
+        chosen.append(spec)
+        if len(chosen) >= max(1, max_addrs):
+            break
+    return chosen
+
+
 def probe_best_upstreams(timeout: float = 2.5) -> dict[str, Any]:
-    """Probe DoT (:853), non-53 UDP ports, and standard UDP (:53) for unintercepted DNSSEC upstreams."""
+    """Probe DoT (:853), non-53 UDP ports, and standard UDP (:53) for a single clean unintercepted provider."""
     all_probes: list[dict[str, Any]] = []
     any_intercepted = False
 
@@ -1675,14 +1732,15 @@ def probe_best_upstreams(timeout: float = 2.5) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=len(DOT_CANDIDATES)) as pool:
         dot_results = list(pool.map(_run_dot, DOT_CANDIDATES))
     all_probes.extend(dot_results)
-    dot_ok = [r["spec"] for r in dot_results if r["ok"]]
+    dot_ok = select_single_provider_upstreams(dot_results, max_addrs=2)
     if any(r["intercepted"] for r in dot_results):
         any_intercepted = True
     if dot_ok:
         return {
             "mode": "dot",
             "enable_dot": True,
-            "forward_addrs": dot_ok[:4],
+            "provider": upstream_provider_name(dot_ok[0]),
+            "forward_addrs": dot_ok,
             "intercepted": False,
             "probes": all_probes,
         }
@@ -1690,14 +1748,15 @@ def probe_best_upstreams(timeout: float = 2.5) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=len(ALT_UDP_CANDIDATES)) as pool:
         alt_results = list(pool.map(lambda it: _run_udp("udp-alt-port", it), ALT_UDP_CANDIDATES))
     all_probes.extend(alt_results)
-    alt_ok = [r["spec"] for r in alt_results if r["ok"]]
+    alt_ok = select_single_provider_upstreams(alt_results, max_addrs=2)
     if any(r["intercepted"] for r in alt_results):
         any_intercepted = True
     if alt_ok:
         return {
             "mode": "udp-alt-port",
             "enable_dot": False,
-            "forward_addrs": alt_ok[:4],
+            "provider": upstream_provider_name(alt_ok[0]),
+            "forward_addrs": alt_ok,
             "intercepted": False,
             "probes": all_probes,
         }
@@ -1705,14 +1764,15 @@ def probe_best_upstreams(timeout: float = 2.5) -> dict[str, Any]:
     with ThreadPoolExecutor(max_workers=len(STD_UDP_CANDIDATES)) as pool:
         std_results = list(pool.map(lambda it: _run_udp("udp-53", it), STD_UDP_CANDIDATES))
     all_probes.extend(std_results)
-    std_ok = [r["spec"] for r in std_results if r["ok"]]
+    std_ok = select_single_provider_upstreams(std_results, max_addrs=2)
     if any(r["intercepted"] for r in std_results):
         any_intercepted = True
     if std_ok:
         return {
             "mode": "udp-53",
             "enable_dot": False,
-            "forward_addrs": std_ok[:4],
+            "provider": upstream_provider_name(std_ok[0]),
+            "forward_addrs": std_ok,
             "intercepted": False,
             "probes": all_probes,
         }
@@ -1720,7 +1780,8 @@ def probe_best_upstreams(timeout: float = 2.5) -> dict[str, Any]:
     return {
         "mode": "udp-53-fallback",
         "enable_dot": False,
-        "forward_addrs": ["1.1.1.1", "8.8.8.8"],
+        "provider": "cloudflare",
+        "forward_addrs": ["1.1.1.1", "1.0.0.1"],
         "intercepted": any_intercepted,
         "probes": all_probes,
     }

@@ -1283,9 +1283,10 @@ def run_tests() -> None:
             ver2 = int(m_v2.group(1))
             assert ver1 > 10**12 and ver2 > ver1, (ver1, ver2)
 
-            # 15. v0.1.0 versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
+            # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
-            assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text) and ver_text == "0.1.0", ver_text
+            assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 2, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1293,6 +1294,11 @@ def run_tests() -> None:
             assert "serve-expired: yes" in ub_conf, ub_conf
             assert "serve-expired-ttl: 86400" in ub_conf, ub_conf
             assert "serve-expired-reply-ttl: 30" in ub_conf, ub_conf
+            assert "infra-cache-min-rtt: 10" in ub_conf, ub_conf
+            assert len(redir_doms) == len(set(redir_doms)), "Duplicate domains in gaming_domains.txt"
+            for valve_dom in ("steamgames.com", "steam-chat.com", "steamusercontent.com", "dota2.com", "steampowered.com", "steamserver.net"):
+                assert valve_dom in redir_doms, f"Missing Valve/CS2/Dota2 domain: {valve_dom}"
+            assert "steamcontent.com" in direct_doms
 
             stream_conf2 = render_dns_configs.render_nginx_stream_conf()
             assert "resolver 1.1.1.1 8.8.8.8 9.9.9.9 valid=60s ipv6=off;" in stream_conf2, stream_conf2
@@ -1315,11 +1321,12 @@ def run_tests() -> None:
                 c_conn.execute("CREATE TABLE inbounds (id INTEGER PRIMARY KEY, stream_settings TEXT);")
                 c_conn.execute(
                     "INSERT INTO inbounds (id, stream_settings) VALUES (1, ?);",
-                    (json.dumps({"realitySettings": {"dest": "www.ea.com:443", "serverNames": ["www.ea.com", "www.yahoo.com"]}}),),
+                    (json.dumps({"realitySettings": {"dest": "www.ea.com:443", "serverNames": ["www.ea.com", "www.yahoo.com", "gfwsl.stagegeforce.geforce.com"]}}),),
                 )
             c_res = diagnostics.check_xui_vpn_sni_conflicts(str(conflict_db), str(dom_file))
             assert c_res["ok"] is False and any(x["sni"] == "www.ea.com" and x["matched_domain"] == "ea.com" for x in c_res["conflicts"]), c_res
             assert not any(x["sni"] == "www.yahoo.com" for x in c_res["conflicts"]), c_res
+            assert not any(x["sni"] == "gfwsl.stagegeforce.geforce.com" for x in c_res["conflicts"]), c_res
 
             clean_db = xui_db.parent / "xui_clean.db"
             with contextlib.closing(sqlite3.connect(str(clean_db))) as c_conn, c_conn:
@@ -1340,6 +1347,45 @@ def run_tests() -> None:
                 html_final, enable=True, api_port="", api_base_url="https://dns.example.net"
             )
             assert "apiBaseUrl: 'https://dns.example.net'" in transformed_ok
+
+            # 16. Offline SNI short-circuit & remote :53 firewall-aware report rendering
+            _rep_off = {
+                **_rep2,
+                "overall_status": "PARTIAL",
+                "topology": "3-server",
+                "sni_offline": True,
+                "dns_health": {
+                    "ok": True,
+                    "remote_protected": True,
+                    "remote_note": "Firewall DROP active for unregistered IP",
+                    "checks": {},
+                },
+                "sni_open_relay_safe": False,
+                "sni_open_relay_detail": "SKIPPED (SNI server 203.0.113.10 is offline/unreachable)",
+                "games_total_count": 12,
+                "games_ok_count": 0,
+                "game_probes": [],
+            }
+            _buf_off = _io.StringIO()
+            with contextlib.redirect_stdout(_buf_off):
+                _rc_off = diagnostics.print_three_server_report(_rep_off)
+            _out_off = _buf_off.getvalue()
+            assert _rc_off == 1, _rc_off
+            assert "OFFLINE" in _out_off and "SKIP" in _out_off and "Firewall DROP active" in _out_off, _out_off
+
+            # 17. Single-provider upstream selection (minimizes scattered DNS-leak countries)
+            mixed_results = [
+                {"ok": True, "spec": "208.67.222.222@443", "latency_ms": 95.0},
+                {"ok": True, "spec": "208.67.220.220@443", "latency_ms": 110.0},
+                {"ok": True, "spec": "208.67.222.222@5353", "latency_ms": 100.0},
+                {"ok": True, "spec": "9.9.9.9@9953", "latency_ms": 62.0},
+                {"ok": True, "spec": "149.112.112.112@9953", "latency_ms": 74.0},
+                {"ok": True, "spec": "9.9.9.9@5353", "latency_ms": 80.0},
+            ]
+            picked = iran_dns_agent.select_single_provider_upstreams(mixed_results, max_addrs=2)
+            assert picked == ["9.9.9.9@9953", "149.112.112.112@9953"], picked
+            assert len({iran_dns_agent.upstream_provider_name(s) for s in picked}) == 1, picked
+            assert len({s.split("@", 1)[0] for s in picked}) == 2, picked
 
             print("ALL E2E TESTS PASSED")
         finally:

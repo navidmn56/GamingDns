@@ -125,6 +125,7 @@ def render_unbound_config(
         "    serve-expired: yes",
         "    serve-expired-ttl: 86400",
         "    serve-expired-reply-ttl: 30",
+        "    infra-cache-min-rtt: 10",
         "    msg-cache-size: 64m",
         "    rrset-cache-size: 128m",
     ]
