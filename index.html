@@ -249,7 +249,7 @@
 
 
     /* Custom Ultra-Thin Scrollbars (Page + Modals + Code Boxes) */
-    html, body, .qr-modal-content, .modal-link-text, .url-box {
+    html, body, .qr-modal-content, .dns-modal-body, .links-container, .connect-apps-grid, .modal-link-text, .url-box {
       scrollbar-width: thin;
       scrollbar-color: var(--scroll-thumb) transparent;
     }
@@ -257,6 +257,9 @@
     html::-webkit-scrollbar,
     body::-webkit-scrollbar,
     .qr-modal-content::-webkit-scrollbar,
+    .dns-modal-body::-webkit-scrollbar,
+    .links-container::-webkit-scrollbar,
+    .connect-apps-grid::-webkit-scrollbar,
     .modal-link-text::-webkit-scrollbar,
     .url-box::-webkit-scrollbar {
       width: 5px;
@@ -266,6 +269,9 @@
     html::-webkit-scrollbar-track,
     body::-webkit-scrollbar-track,
     .qr-modal-content::-webkit-scrollbar-track,
+    .dns-modal-body::-webkit-scrollbar-track,
+    .links-container::-webkit-scrollbar-track,
+    .connect-apps-grid::-webkit-scrollbar-track,
     .modal-link-text::-webkit-scrollbar-track,
     .url-box::-webkit-scrollbar-track {
       background: transparent;
@@ -275,6 +281,9 @@
     html::-webkit-scrollbar-button,
     body::-webkit-scrollbar-button,
     .qr-modal-content::-webkit-scrollbar-button,
+    .dns-modal-body::-webkit-scrollbar-button,
+    .links-container::-webkit-scrollbar-button,
+    .connect-apps-grid::-webkit-scrollbar-button,
     .modal-link-text::-webkit-scrollbar-button,
     .url-box::-webkit-scrollbar-button {
       display: none;
@@ -285,6 +294,9 @@
     html::-webkit-scrollbar-thumb,
     body::-webkit-scrollbar-thumb,
     .qr-modal-content::-webkit-scrollbar-thumb,
+    .dns-modal-body::-webkit-scrollbar-thumb,
+    .links-container::-webkit-scrollbar-thumb,
+    .connect-apps-grid::-webkit-scrollbar-thumb,
     .modal-link-text::-webkit-scrollbar-thumb,
     .url-box::-webkit-scrollbar-thumb {
       background-color: var(--scroll-thumb);
@@ -295,6 +307,9 @@
     html::-webkit-scrollbar-thumb:hover,
     body::-webkit-scrollbar-thumb:hover,
     .qr-modal-content::-webkit-scrollbar-thumb:hover,
+    .dns-modal-body::-webkit-scrollbar-thumb:hover,
+    .links-container::-webkit-scrollbar-thumb:hover,
+    .connect-apps-grid::-webkit-scrollbar-thumb:hover,
     .modal-link-text::-webkit-scrollbar-thumb:hover,
     .url-box::-webkit-scrollbar-thumb:hover {
       background-color: var(--scroll-thumb-hover);
@@ -302,7 +317,10 @@
 
     html::-webkit-scrollbar-corner,
     body::-webkit-scrollbar-corner,
-    .qr-modal-content::-webkit-scrollbar-corner {
+    .qr-modal-content::-webkit-scrollbar-corner,
+    .dns-modal-body::-webkit-scrollbar-corner,
+    .links-container::-webkit-scrollbar-corner,
+    .connect-apps-grid::-webkit-scrollbar-corner {
       background: transparent;
     }
 
@@ -311,9 +329,15 @@
     }
 
     html.splash-active,
-    body.modal-open,
     body.splash-active {
       overflow: hidden;
+    }
+
+    html.modal-open,
+    body.modal-open {
+      overflow: hidden !important;
+      overscroll-behavior: none !important;
+      overscroll-behavior-y: none !important;
     }
 
     /* Ambient frosted backdrop layer (subtle winter depth behind glass panels) */
@@ -2299,7 +2323,7 @@
     }
 
     /* ============================================================
-       MODALS
+       MODALS & VAUL-STYLE MOBILE BOTTOM SHEETS
        ============================================================ */
     .qr-modal {
       position: fixed;
@@ -2312,16 +2336,23 @@
       background: var(--modal-backdrop);
       -webkit-backdrop-filter: blur(10px);
       backdrop-filter: blur(10px);
+      overscroll-behavior: none;
+      touch-action: none;
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transition: opacity 200ms var(--ease-out), visibility 200ms var(--ease-out);
+      transition: opacity 200ms var(--ease-out), visibility 0ms var(--ease-out) 200ms;
+    }
+
+    #qrModal {
+      z-index: 920;
     }
 
     .qr-modal.active {
       opacity: 1;
       visibility: visible;
       pointer-events: auto;
+      transition: opacity 240ms var(--ease-out), visibility 0ms var(--ease-out) 0ms;
     }
 
     .qr-modal-content {
@@ -2330,11 +2361,12 @@
       max-height: 90vh;
       max-height: 90dvh;
       overflow-y: auto;
+      overscroll-behavior: contain;
       background: var(--bg-surface);
       -webkit-backdrop-filter: var(--glass-blur-modal);
       backdrop-filter: var(--glass-blur-modal);
       border: 1px solid var(--border-strong);
-      border-radius: 16px;
+      border-radius: 18px;
       padding: 20px;
       display: flex;
       flex-direction: column;
@@ -2342,17 +2374,153 @@
       box-shadow: var(--shadow-modal);
       transform-origin: center;
       opacity: 0;
-      transform: translateY(8px) scale(0.96);
+      transform: translate3d(0, 10px, 0) scale(0.96);
       transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
+      will-change: transform, opacity;
     }
 
     .qr-modal.active .qr-modal-content {
       opacity: 1;
-      transform: translateY(0) scale(1);
+      transform: translate3d(0, 0, 0) scale(1);
     }
 
+    /* Unified Desktop + Mobile DNS Modal (clean 3-tab glass design) */
     .gaming-dns-modal-content {
-      max-width: 560px;
+      max-width: 540px;
+      max-height: min(86dvh, 700px);
+      overflow: hidden;
+      border-radius: 20px;
+      padding: 18px 20px 16px;
+      gap: 12px;
+    }
+
+    .gaming-dns-modal-content .dns-modal-sub {
+      display: none;
+    }
+
+    .gaming-dns-modal-content .dns-modal-body {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      padding-bottom: 4px;
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    .gaming-dns-modal-content .modal-actions {
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    /* Universal Vaul Bottom-Sheet Drag Handle (visible <= 768px) */
+    .sheet-handle-zone {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: calc(100% + 30px);
+      margin: -10px -15px 0;
+      padding: 10px 0 8px;
+      cursor: grab;
+      touch-action: none;
+      flex-shrink: 0;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    .sheet-handle-zone:active {
+      cursor: grabbing;
+    }
+
+    .sheet-handle-bar {
+      width: 40px;
+      height: 4.5px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out);
+    }
+
+    .qr-modal.is-dragging .sheet-handle-bar {
+      transform: scaleX(1.14);
+      background: var(--text-muted);
+    }
+
+    /* Mobile Servers Bottom Sheet Styles */
+    .servers-sheet-content {
+      max-width: 540px;
+      overflow: hidden;
+      gap: 0;
+    }
+
+    .servers-sheet-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      flex-shrink: 0;
+      touch-action: none;
+    }
+
+    .servers-sheet-title-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .servers-sheet-title-wrap .icon {
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .servers-sheet-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .servers-sheet-copy-all {
+      height: 33px;
+      padding: 0 11px;
+      font-size: 0.76rem;
+      flex-shrink: 0;
+    }
+
+    .servers-sheet-slot {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+      margin: 0 -15px;
+    }
+
+    .servers-sheet-slot .servers-filter-bar {
+      flex-shrink: 0;
+      padding: 10px 15px;
+      background: transparent;
+    }
+
+    .servers-sheet-slot .links-container {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+    }
+
+    .servers-sheet-content .modal-actions {
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .sub-qr-mobile-actions {
+      display: none;
+      width: 100%;
     }
 
     .qr-modal-content h3 {
@@ -2396,6 +2564,8 @@
       word-break: break-all;
       max-height: 90px;
       overflow-y: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
     }
 
     .modal-actions {
@@ -2538,32 +2708,23 @@
     }
 
     /* ============================================================
-       GAMING DNS MODAL INTERNALS
+       GAMING DNS MODAL INTERNALS (UNIFIED DESKTOP & MOBILE TABS)
        ============================================================ */
-    .dns-sheet-handle {
-      display: none;
-      width: 38px;
-      height: 4px;
-      border-radius: 999px;
-      background: var(--border-strong);
-      margin: -4px auto 4px;
-      flex-shrink: 0;
-    }
-
     .dns-modal-head-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
+      touch-action: none;
     }
 
     .dns-modal-status-mini {
-      display: none;
+      display: inline-flex;
     }
 
     .dns-mobile-tabs {
-      display: none;
+      display: grid;
       position: relative;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       padding: 3px;
@@ -2572,6 +2733,7 @@
       border: 1px solid var(--border);
       gap: 2px;
       flex-shrink: 0;
+      touch-action: none;
     }
 
     .dns-mobile-tabs.is-two-tabs {
@@ -2597,17 +2759,23 @@
       position: relative;
       z-index: 1;
       height: 36px;
-      padding: 0 8px;
+      padding: 0 10px;
       border-radius: 8px;
-      font-size: 0.77rem;
+      font-size: 0.79rem;
       font-weight: 600;
       color: var(--text-muted);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 6px;
       white-space: nowrap;
       transition: color 180ms var(--ease-out);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .dns-tab-btn:not(.is-active):hover {
+        color: var(--text-primary);
+      }
     }
 
     .dns-tab-btn.is-active {
@@ -2617,6 +2785,29 @@
     .dns-tab-btn.is-hidden {
       display: none;
     }
+
+    /* Unified progressive disclosure: active tab panels on BOTH Desktop and Mobile */
+    #gamingDnsModal .dns-box[data-dns-tab],
+    #gamingDnsModal .dns-guide-tip[data-dns-tab] {
+      display: none !important;
+    }
+
+    #gamingDnsModal[data-active-tab="setup"] .dns-box[data-dns-tab="setup"],
+    #gamingDnsModal[data-active-tab="setup"] .dns-guide-tip[data-dns-tab="setup"],
+    #gamingDnsModal[data-active-tab="doh"] .dns-box[data-dns-tab="doh"],
+    #gamingDnsModal[data-active-tab="test"] .dns-box[data-dns-tab="test"] {
+      display: flex !important;
+    }
+
+    #gamingDnsModal[data-active-tab="doh"] #dnsDohBox[data-doh-available="0"] {
+      display: none !important;
+    }
+
+    #gamingDnsModal .dns-box-register { order: 1; }
+    #gamingDnsModal .dns-box-address { order: 2; }
+    #gamingDnsModal .dns-box-registered { order: 3; }
+    #gamingDnsModal .dns-guide-tip { order: 4; }
+    #gamingDnsModal .dns-modal-feedback { order: 0; }
 
     .dns-modal-body {
       display: flex;
@@ -3514,84 +3705,122 @@
         grid-template-columns: 1fr;
       }
 
-      .qr-modal {
-        align-items: flex-end;
-        padding: 0;
+      /* Mobile Servers opens as a native Vaul Bottom Sheet (#serversModal) */
+      .links-section .servers-collapse {
+        display: none !important;
       }
 
-      .qr-modal-content {
-        max-width: 100%;
-        max-height: 88dvh;
-        border-radius: 20px 20px 0 0;
-        border-bottom: none;
-        padding: 14px 15px max(18px, env(safe-area-inset-bottom, 14px));
-        transform: translateY(28px);
-        transition: opacity 220ms var(--ease-out), transform 320ms var(--ease-drawer);
+      .links-section .servers-chevron {
+        transform: rotate(0deg) !important;
       }
 
-      .gaming-dns-modal-content {
-        overflow: hidden;
-        padding: 12px 15px max(14px, env(safe-area-inset-bottom, 12px));
-        gap: 10px;
+      .gaming-dns-modal-content .dns-modal-body,
+      .servers-sheet-slot .links-container,
+      .direct-connect-modal-content .connect-apps-grid {
+        scrollbar-width: none;
       }
 
-      .dns-sheet-handle {
-        display: block;
-      }
-
-      .dns-modal-status-mini {
-        display: inline-flex;
-      }
-
-      .gaming-dns-modal-content .dns-modal-sub {
+      .gaming-dns-modal-content .dns-modal-body::-webkit-scrollbar,
+      .servers-sheet-slot .links-container::-webkit-scrollbar,
+      .direct-connect-modal-content .connect-apps-grid::-webkit-scrollbar {
         display: none;
       }
 
-      .dns-mobile-tabs {
-        display: grid;
+      .qr-modal {
+        align-items: flex-end;
+        padding: 0;
+        transition: opacity 300ms var(--ease-drawer), visibility 0ms var(--ease-drawer) 300ms;
       }
 
-      .gaming-dns-modal-content .dns-modal-body {
+      .qr-modal.active {
+        transition: opacity 320ms var(--ease-drawer), visibility 0ms var(--ease-drawer) 0ms;
+      }
+
+      .qr-modal-content,
+      .sub-qr-center-card {
+        max-width: 100%;
+        width: 100%;
+        max-height: calc(88dvh + 28px);
+        border-radius: 22px 22px 0 0;
+        border-bottom: none;
+        margin-bottom: -28px;
+        padding: 10px 15px calc(max(16px, env(safe-area-inset-bottom, 14px)) + 28px);
+        opacity: 1;
+        transform: translate3d(0, 100%, 0);
+        transition: transform 300ms var(--ease-drawer);
+        will-change: transform;
+      }
+
+      .qr-modal.active .qr-modal-content,
+      .qr-modal.active .sub-qr-center-card {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+        transition: transform 380ms var(--ease-drawer);
+      }
+
+      .qr-modal.is-dragging,
+      .qr-modal.is-dragging .qr-modal-content,
+      .qr-modal.is-dragging .sub-qr-center-card {
+        transition: none !important;
+      }
+
+      .sheet-handle-zone {
+        display: flex;
+      }
+
+      .qr-modal-content > h3,
+      .sub-qr-center-card {
+        touch-action: none;
+      }
+
+      .gaming-dns-modal-content {
+        max-height: calc(88dvh + 28px);
+        overflow: hidden;
+        gap: 10px;
+      }
+
+      .dns-tab-btn {
+        font-size: 0.77rem;
+        padding: 0 8px;
+        gap: 5px;
+      }
+
+      .gaming-dns-modal-content .modal-actions {
+        padding-top: 8px;
+      }
+
+      .direct-connect-modal-content {
+        overflow: hidden;
+      }
+
+      .direct-connect-modal-content .connect-apps-grid {
+        flex: 1 1 auto;
+        min-height: 0;
         overflow-y: auto;
         overscroll-behavior: contain;
         -webkit-overflow-scrolling: touch;
-        padding-bottom: 4px;
-        flex: 1 1 auto;
-        min-height: 0;
+        touch-action: pan-y;
+        padding-bottom: 2px;
       }
 
-      /* Mobile-only progressive disclosure: show only active tab panels, with Register IP first on Setup */
-      #gamingDnsModal .dns-box[data-dns-tab],
-      #gamingDnsModal .dns-guide-tip[data-dns-tab] {
-        display: none !important;
-      }
-
-      #gamingDnsModal[data-active-tab="setup"] .dns-box[data-dns-tab="setup"],
-      #gamingDnsModal[data-active-tab="setup"] .dns-guide-tip[data-dns-tab="setup"],
-      #gamingDnsModal[data-active-tab="doh"] .dns-box[data-dns-tab="doh"],
-      #gamingDnsModal[data-active-tab="test"] .dns-box[data-dns-tab="test"] {
-        display: flex !important;
-      }
-
-      #gamingDnsModal[data-active-tab="doh"] #dnsDohBox[data-doh-available="0"] {
-        display: none !important;
-      }
-
-      #gamingDnsModal .dns-box-register { order: 1; }
-      #gamingDnsModal .dns-box-address { order: 2; }
-      #gamingDnsModal .dns-box-registered { order: 3; }
-      #gamingDnsModal .dns-guide-tip { order: 4; }
-      #gamingDnsModal .dns-modal-feedback { order: 0; }
-
-      .gaming-dns-modal-content .modal-actions {
+      .direct-connect-modal-content .modal-actions {
         padding-top: 8px;
         border-top: 1px solid var(--border);
         flex-shrink: 0;
       }
 
-      #subQrCenterModal {
-        align-items: center;
-        padding: 16px;
+      .servers-sheet-content {
+        height: calc(82dvh + 28px);
+        max-height: calc(88dvh + 28px);
+      }
+
+      .sub-qr-center-card {
+        gap: 14px;
+      }
+
+      .sub-qr-mobile-actions {
+        display: flex;
+        padding-top: 6px;
       }
 
       /* Mobile Sonner toast anchored smoothly at top-center (zero collision with bottom bar or sheets) */
@@ -3701,8 +3930,18 @@
         height: 32px;
       }
 
-      .qr-modal-content {
-        padding: 16px 13px max(18px, env(safe-area-inset-bottom, 14px));
+      .qr-modal-content,
+      .sub-qr-center-card {
+        padding: 10px 13px calc(max(16px, env(safe-area-inset-bottom, 14px)) + 28px);
+      }
+
+      .sheet-handle-zone {
+        width: calc(100% + 26px);
+        margin: -10px -13px 0;
+      }
+
+      .servers-sheet-slot {
+        margin: 0 -13px;
       }
 
       .dns-live-bottom-bar {
@@ -4142,17 +4381,48 @@
     </footer>
   </main>
 
-  <!-- Subscription QR Center Modal -->
-  <div class="qr-modal" id="subQrCenterModal" role="dialog" aria-modal="true" aria-labelledby="lblSubQrGuide" onclick="closeSubQRModal()">
+  <!-- Subscription QR Center Modal / Mobile Bottom Sheet -->
+  <div class="qr-modal" id="subQrCenterModal" role="dialog" aria-modal="true" aria-labelledby="lblSubQrGuide">
     <div class="sub-qr-center-card" onclick="event.stopPropagation()">
+      <div class="sheet-handle-zone" aria-hidden="true"><span class="sheet-handle-bar"></span></div>
       <div class="sub-qr-box-inner" id="subCenterQrTarget"></div>
       <p class="sub-qr-guide-text" id="lblSubQrGuide">با دوربینِ خودِ اپ اسکنش کن، لینک اشتراک خودش وارد می‌شه.</p>
+      <div class="modal-actions sub-qr-mobile-actions">
+        <button class="btn btn-secondary" type="button" onclick="closeSubQRModal()">
+          <span id="lblSubQrClose">بستن</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Servers Bottom Sheet Modal (<= 768px) -->
+  <div class="qr-modal servers-sheet-modal" id="serversModal" role="dialog" aria-modal="true" aria-labelledby="lblServersModalTitle">
+    <div class="qr-modal-content servers-sheet-content">
+      <div class="sheet-handle-zone" aria-hidden="true"><span class="sheet-handle-bar"></span></div>
+      <div class="servers-sheet-head">
+        <div class="servers-sheet-title-wrap">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          <span class="servers-sheet-title" id="lblServersModalTitle">سرورها</span>
+          <span class="count-badge" id="serversModalCountBadge">{{ len .links }}</span>
+        </div>
+        <button class="copy-all-btn servers-sheet-copy-all" id="serversModalCopyAllBtn" type="button" onclick="copyAllLinks(this)">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span class="copy-all-text" id="lblServersModalCopyAll">کپی همه</span>
+        </button>
+      </div>
+      <div class="servers-sheet-slot" id="serversSheetSlot"></div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" type="button" onclick="closeServersModal()">
+          <span id="lblServersModalClose">بستن</span>
+        </button>
+      </div>
     </div>
   </div>
 
   <!-- Direct Connect Modal -->
   <div class="qr-modal" id="directConnectModal" role="dialog" aria-modal="true" aria-labelledby="lblConnectModalTitle">
-    <div class="qr-modal-content">
+    <div class="qr-modal-content direct-connect-modal-content">
+      <div class="sheet-handle-zone" aria-hidden="true"><span class="sheet-handle-bar"></span></div>
       <h3>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         <span id="lblConnectModalTitle">اتصال مستقیم به برنامه</span>
@@ -4207,7 +4477,7 @@
   <!-- Gaming DNS & DoH Modal -->
   <div class="qr-modal" id="gamingDnsModal" data-active-tab="setup" role="dialog" aria-modal="true" aria-labelledby="lblDnsModalTitle">
     <div class="qr-modal-content gaming-dns-modal-content">
-      <div class="dns-sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-handle-zone dns-sheet-handle" aria-hidden="true"><span class="sheet-handle-bar"></span></div>
       <div class="dns-modal-head-row">
         <h3>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
@@ -4363,7 +4633,8 @@
 
   <!-- Server QR Modal -->
   <div class="qr-modal" id="qrModal" role="dialog" aria-modal="true">
-    <div class="qr-modal-content">
+    <div class="qr-modal-content qr-sheet-content">
+      <div class="sheet-handle-zone" aria-hidden="true"><span class="sheet-handle-bar"></span></div>
       <h3>
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v3M14 20h7"/></svg>
         <span class="modal-title-text">Server QR Code</span>
@@ -5488,12 +5759,14 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           });
           if (noRes) container.appendChild(noRes);
         }
-        var cnt = document.querySelector('.count-badge');
-        if (cnt) { cnt.textContent = String(demoLinks.length); cnt.dataset.totalCount = String(demoLinks.length); }
-        /* Server count is displayed on the Servers section badge */
+        document.querySelectorAll('.count-badge').forEach(function(cnt) {
+          cnt.textContent = String(demoLinks.length);
+          cnt.dataset.totalCount = String(demoLinks.length);
+        });
+        /* Server count is displayed on the Servers section & mobile sheet badges */
         var sec = document.querySelector('.links-section');
         var tbtn = document.getElementById('serversToggle');
-        if (sec && tbtn) { sec.classList.add('is-expanded'); tbtn.setAttribute('aria-expanded', 'true'); }
+        if (sec && tbtn && window.innerWidth > 768) { sec.classList.add('is-expanded'); tbtn.setAttribute('aria-expanded', 'true'); }
         var appEl = document.getElementById('app');
         if (appEl) {
           var w = document.createTreeWalker(appEl, NodeFilter.SHOW_TEXT);
@@ -5754,9 +6027,16 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           if (show) vis++;
         });
         if (noRes) noRes.classList.toggle('is-visible', items.length > 0 && vis === 0);
+        var badgeText = '';
         if (badge) {
           if (!badge.dataset.totalCount) badge.dataset.totalCount = badge.textContent.trim();
-          badge.textContent = (activeServerFilter !== 'all' || q) ? (vis + ' / ' + badge.dataset.totalCount) : badge.dataset.totalCount;
+          badgeText = (activeServerFilter !== 'all' || q) ? (vis + ' / ' + badge.dataset.totalCount) : badge.dataset.totalCount;
+          badge.textContent = badgeText;
+        }
+        var sheetBadge = document.getElementById('serversModalCountBadge');
+        if (sheetBadge) {
+          if (!sheetBadge.dataset.totalCount) sheetBadge.dataset.totalCount = (badge && badge.dataset.totalCount) || sheetBadge.textContent.trim();
+          sheetBadge.textContent = badgeText || ((activeServerFilter !== 'all' || q) ? (vis + ' / ' + sheetBadge.dataset.totalCount) : sheetBadge.dataset.totalCount);
         }
       }
 
@@ -6048,7 +6328,11 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           lblAppLinux: t.app_linux,
           lblSupportText: t.support,
           lblServersTitle: t.servers,
+          lblServersModalTitle: t.servers,
           lblCopyAll: t.copy_all,
+          lblServersModalCopyAll: t.copy_all,
+          lblServersModalClose: t.close,
+          lblSubQrClose: t.close,
           lblEmptyServers: t.no_links,
           lblNoFilterResults: t.no_filter_results,
           lblAnnounceTitle: t.announce_title,
@@ -6079,7 +6363,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
         var sHint = document.getElementById('lblServersHint');
         if (sHint) {
-          var exp = document.querySelector('.links-section') && document.querySelector('.links-section').classList.contains('is-expanded');
+          var sMod = document.getElementById('serversModal');
+          var exp = window.innerWidth <= 768
+            ? !!(sMod && sMod.classList.contains('active'))
+            : !!(document.querySelector('.links-section') && document.querySelector('.links-section').classList.contains('is-expanded'));
           sHint.textContent = exp ? t.hide_servers : t.view_servers;
         }
         var inp = document.getElementById('serverSearchInput');
@@ -6182,8 +6469,12 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
       }
       if (serversSection && serversToggle) {
-        if (serversSection.classList.contains('is-expanded')) setServersExpanded(true, true);
+        if (window.innerWidth > 768 && serversSection.classList.contains('is-expanded')) setServersExpanded(true, true);
         serversToggle.addEventListener('click', function() {
+          if (window.innerWidth <= 768 && typeof window.openServersModal === 'function') {
+            window.openServersModal();
+            return;
+          }
           var isCurrentlyOpen = serversToggle.getAttribute('aria-expanded') === 'true';
           setServersExpanded(!isCurrentlyOpen, false);
         });
@@ -6351,7 +6642,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
       };
 
-      window.copyAllLinks = function() {
+      window.copyAllLinks = function(triggerBtn) {
         var links = [];
         document.querySelectorAll('.link-item[data-link]').forEach(function(it) {
           var l = it.getAttribute('data-link');
@@ -6359,8 +6650,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
         if (!links.length) { showToast(translations[currentLang].no_links, 'info'); return; }
         copyText(links.join('\n'), function() {
-          var btn = document.getElementById('copyAllBtn');
-          var lbl = document.getElementById('lblCopyAll');
+          var btn = triggerBtn || document.getElementById('copyAllBtn');
+          var lbl = btn ? (btn.querySelector('.copy-all-text') || document.getElementById('lblCopyAll')) : document.getElementById('lblCopyAll');
           showToast(links.length + ' ' + translations[currentLang].copied);
           flashCopyFeedback(btn, lbl, translations[currentLang].copied_all, function() { return translations[currentLang].copy_all; }, null, 1700);
         });
@@ -6387,32 +6678,457 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
       }
 
+      // ============================================================
+      // 3-LAYER BACKGROUND SCROLL LOCK (iOS SAFARI + CHROME ANDROID)
+      // ============================================================
+      var scrollLockState = { locked: false, scrollY: 0, isFixedBody: false };
+
+      function lockBackgroundScroll() {
+        if (scrollLockState.locked) return;
+        scrollLockState.locked = true;
+        scrollLockState.scrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+        var sbw = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+        document.documentElement.classList.add('modal-open');
+        document.body.classList.add('modal-open');
+        var useFixedBody = window.innerWidth <= 768 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        scrollLockState.isFixedBody = !!useFixedBody;
+        if (useFixedBody) {
+          document.body.style.position = 'fixed';
+          document.body.style.top = (-scrollLockState.scrollY) + 'px';
+          document.body.style.left = '0';
+          document.body.style.right = '0';
+          document.body.style.width = '100%';
+        } else if (sbw > 0) {
+          document.body.style.paddingRight = sbw + 'px';
+        }
+      }
+
+      function unlockBackgroundScroll() {
+        if (!scrollLockState.locked) return;
+        if (document.querySelector('.qr-modal.active')) return;
+        var savedY = scrollLockState.scrollY;
+        var wasFixed = scrollLockState.isFixedBody;
+        scrollLockState.locked = false;
+        scrollLockState.isFixedBody = false;
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.left = '';
+        document.body.style.right = '';
+        document.body.style.width = '';
+        document.body.style.paddingRight = '';
+        if (wasFixed) {
+          try { window.scrollTo({ top: savedY, left: 0, behavior: 'instant' }); }
+          catch (e) { window.scrollTo(0, savedY); }
+        }
+      }
+
+      function getModalSheetEl(m) {
+        return m ? m.querySelector('.qr-modal-content, .sub-qr-center-card') : null;
+      }
+
+      function clearModalInlineMotion(m, sheet) {
+        if (m) {
+          m.classList.remove('is-dragging');
+          m.style.transition = '';
+          m.style.opacity = '';
+          m.style.pointerEvents = '';
+        }
+        if (sheet) {
+          sheet.classList.remove('is-dragging');
+          sheet.style.transition = '';
+          sheet.style.transform = '';
+          sheet.style.opacity = '';
+        }
+      }
+
+      function mountServersInSheet() {
+        var slot = document.getElementById('serversSheetSlot');
+        var filterBar = document.getElementById('serversFilterBar');
+        var linksEl = document.getElementById('linksContainer');
+        if (!slot) return;
+        if (filterBar && filterBar.parentElement !== slot) slot.appendChild(filterBar);
+        if (linksEl && linksEl.parentElement !== slot) slot.appendChild(linksEl);
+        if (linksEl) linksEl.scrollTop = 0;
+        var mainBadge = document.querySelector('.links-section .count-badge');
+        var sheetBadge = document.getElementById('serversModalCountBadge');
+        if (mainBadge && sheetBadge) sheetBadge.textContent = mainBadge.textContent;
+      }
+
+      function restoreServersFromSheet() {
+        var collapse = document.getElementById('serversCollapse');
+        var filterBar = document.getElementById('serversFilterBar');
+        var linksEl = document.getElementById('linksContainer');
+        if (!collapse) return;
+        if (filterBar && filterBar.parentElement !== collapse) collapse.appendChild(filterBar);
+        if (linksEl && linksEl.parentElement !== collapse) collapse.appendChild(linksEl);
+        if (serversToggle && window.innerWidth <= 768) {
+          serversToggle.setAttribute('aria-expanded', 'false');
+          var hint = document.getElementById('lblServersHint');
+          if (hint) hint.textContent = translations[currentLang].view_servers;
+        }
+      }
+
       function openModal(id) {
         var m = document.getElementById(id);
         if (!m) return;
-        m.classList.add('active');
-        document.body.classList.add('modal-open');
-        if (window.gsap && !prefersReducedMotion) {
-          var card = m.querySelector('.qr-modal-content, .sub-qr-center-card');
-          if (card) {
-            var isMobSheet = window.innerWidth <= 768 && id !== 'subQrCenterModal';
-            window.gsap.fromTo(
-              card,
-              isMobSheet ? { y: 34, opacity: 0.7 } : { y: 10, scale: 0.96, opacity: 0 },
-              { y: 0, scale: 1, opacity: 1, duration: isMobSheet ? 0.30 : 0.24, ease: 'power3.out', overwrite: 'auto', clearProps: 'transform,opacity' }
-            );
-          }
+        if (m._closeTimer) {
+          clearTimeout(m._closeTimer);
+          m._closeTimer = 0;
         }
+        if (m._snapTimer) {
+          clearTimeout(m._snapTimer);
+          m._snapTimer = 0;
+        }
+        delete m.dataset.closing;
+        var sheet = getModalSheetEl(m);
+        if (window.gsap && sheet) window.gsap.killTweensOf([m, sheet]);
+        clearModalInlineMotion(m, sheet);
+        lockBackgroundScroll();
+        void m.offsetHeight;
+        m.classList.add('active');
         if (id === 'gamingDnsModal' && typeof window.syncDnsMobileTabsIndicator === 'function') {
           requestAnimationFrame(function() { window.syncDnsMobileTabsIndicator(true); });
         }
       }
 
-      function closeModal(id) {
+      function closeModal(id, opts) {
         var m = document.getElementById(id);
         if (!m) return;
-        m.classList.remove('active');
-        if (!document.querySelector('.qr-modal.active')) document.body.classList.remove('modal-open');
+        if (!m.classList.contains('active') && m.dataset.closing !== '1') {
+          if (id === 'serversModal') restoreServersFromSheet();
+          unlockBackgroundScroll();
+          return;
+        }
+        var sheet = getModalSheetEl(m);
+        if (m._snapTimer) {
+          clearTimeout(m._snapTimer);
+          m._snapTimer = 0;
+        }
+        if (m._closeTimer) {
+          clearTimeout(m._closeTimer);
+          m._closeTimer = 0;
+        }
+        var isMobileSheet = window.innerWidth <= 768;
+        var options = opts || {};
+
+        function finalizeClose() {
+          m._closeTimer = 0;
+          delete m.dataset.closing;
+          m.classList.remove('active');
+          clearModalInlineMotion(m, sheet);
+          if (id === 'serversModal') restoreServersFromSheet();
+          unlockBackgroundScroll();
+        }
+
+        if (prefersReducedMotion || !isMobileSheet || !sheet) {
+          m.classList.remove('active');
+          clearModalInlineMotion(m, sheet);
+          if (id === 'serversModal') restoreServersFromSheet();
+          unlockBackgroundScroll();
+          return;
+        }
+
+        m.dataset.closing = '1';
+        m.style.pointerEvents = 'none';
+
+        if (options.fromDrag) {
+          var sheetH = Math.max(sheet.offsetHeight || 320, 200);
+          var curY = Math.max(0, options.dragY || 0);
+          var vel = Math.max(0, options.velocity || 0);
+          var remRatio = Math.max(0, 1 - curY / sheetH);
+          var durMs = Math.round(Math.max(185, Math.min(320, (remRatio * 310 + 50) / (1 + vel * 0.55))));
+          m.classList.remove('is-dragging');
+          sheet.classList.remove('is-dragging');
+          sheet.style.transition = 'transform ' + durMs + 'ms var(--ease-drawer)';
+          m.style.transition = 'opacity ' + durMs + 'ms var(--ease-drawer)';
+          void sheet.offsetHeight;
+          sheet.style.transform = 'translate3d(0, 100%, 0)';
+          m.style.opacity = '0';
+          m._closeTimer = setTimeout(finalizeClose, durMs + 24);
+        } else {
+          clearModalInlineMotion(m, sheet);
+          m.classList.remove('active');
+          m._closeTimer = setTimeout(finalizeClose, 315);
+        }
+      }
+
+      window.openServersModal = function() {
+        mountServersInSheet();
+        if (serversToggle) serversToggle.setAttribute('aria-expanded', 'true');
+        var hint = document.getElementById('lblServersHint');
+        if (hint) hint.textContent = translations[currentLang].hide_servers;
+        openModal('serversModal');
+      };
+      window.closeServersModal = function() { closeModal('serversModal'); };
+
+      // ============================================================
+      // VAUL-STYLE 1:1 SWIPE-TO-DISMISS CONTROLLER (ALL MOBILE SHEETS)
+      // ============================================================
+      function findScrollableAncestor(target, boundary) {
+        var el = target;
+        while (el && el !== boundary && el !== document.body) {
+          if (el.nodeType === 1) {
+            var style = window.getComputedStyle(el);
+            var oy = style.overflowY;
+            if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+              return el;
+            }
+          }
+          el = el.parentElement;
+        }
+        return null;
+      }
+
+      function bindBottomSheetGestures(overlay) {
+        var sheet = getModalSheetEl(overlay);
+        if (!overlay || !sheet || overlay._sheetBound) return;
+        overlay._sheetBound = true;
+
+        var st = {
+          active: false,
+          dragging: false,
+          rejected: false,
+          touchId: null,
+          pointerId: null,
+          startX: 0,
+          startY: 0,
+          lastY: 0,
+          lastTime: 0,
+          velocity: 0,
+          currentY: 0,
+          sheetHeight: 360,
+          fromHandle: false,
+          scroller: null
+        };
+
+        function canDragNow() {
+          return window.innerWidth <= 768 && overlay.classList.contains('active') && overlay.dataset.closing !== '1';
+        }
+
+        function resetState() {
+          st.active = false;
+          st.dragging = false;
+          st.rejected = false;
+          st.touchId = null;
+          st.pointerId = null;
+          st.scroller = null;
+          st.currentY = 0;
+          st.velocity = 0;
+        }
+
+        function snapBack() {
+          overlay.classList.remove('is-dragging');
+          sheet.classList.remove('is-dragging');
+          if (prefersReducedMotion) {
+            clearModalInlineMotion(overlay, sheet);
+            return;
+          }
+          sheet.style.transition = 'transform 300ms var(--ease-drawer)';
+          overlay.style.transition = 'opacity 280ms var(--ease-drawer)';
+          void sheet.offsetHeight;
+          sheet.style.transform = 'translate3d(0, 0, 0)';
+          overlay.style.opacity = '1';
+          if (overlay._snapTimer) clearTimeout(overlay._snapTimer);
+          overlay._snapTimer = setTimeout(function() {
+            overlay._snapTimer = 0;
+            if (!st.dragging && overlay.dataset.closing !== '1') {
+              clearModalInlineMotion(overlay, sheet);
+            }
+          }, 315);
+        }
+
+        function beginGesture(clientX, clientY, target, idKey, idVal) {
+          if (!canDragNow() || st.active) return false;
+          if (target && target.closest && target.closest('input, textarea, select')) {
+            if (!target.closest('.sheet-handle-zone')) return false;
+          }
+          if (overlay._snapTimer) {
+            clearTimeout(overlay._snapTimer);
+            overlay._snapTimer = 0;
+          }
+          var inHandle = !!(target && target.closest && target.closest('.sheet-handle-zone, .dns-modal-head-row, .servers-sheet-head, .qr-modal-content > h3, .sub-qr-center-card'));
+          if (target && target.closest && target.closest('button, a, .dns-mobile-tabs, .dns-copy-code, .modal-link-text')) {
+            if (!target.closest('.sheet-handle-zone')) inHandle = false;
+          }
+          st.active = true;
+          st.dragging = false;
+          st.rejected = false;
+          st.touchId = idKey === 'touch' ? idVal : null;
+          st.pointerId = idKey === 'pointer' ? idVal : null;
+          st.startX = clientX;
+          st.startY = clientY;
+          st.lastY = clientY;
+          st.lastTime = performance.now();
+          st.velocity = 0;
+          st.currentY = 0;
+          st.sheetHeight = Math.max(sheet.offsetHeight || 340, 200);
+          st.fromHandle = inHandle;
+          st.scroller = inHandle ? null : findScrollableAncestor(target, sheet);
+          return true;
+        }
+
+        function updateGesture(clientX, clientY, ev) {
+          if (!st.active || st.rejected) return;
+          var dx = clientX - st.startX;
+          var dy = clientY - st.startY;
+
+          if (!st.dragging) {
+            if (Math.hypot(dx, dy) < 6) return;
+            if (!st.fromHandle && Math.abs(dx) > Math.abs(dy) * 1.1) {
+              st.rejected = true;
+              return;
+            }
+            if (!st.fromHandle && st.scroller) {
+              if (st.scroller.scrollTop > 1 || dy < 0) {
+                st.rejected = true;
+                return;
+              }
+              st.startY = clientY;
+            } else if (dy > 0) {
+              st.startY = clientY - 2;
+            } else if (!st.fromHandle && dy < 0) {
+              st.rejected = true;
+              return;
+            }
+            st.dragging = true;
+            st.lastY = clientY;
+            st.lastTime = performance.now();
+            overlay.classList.add('is-dragging');
+            sheet.classList.add('is-dragging');
+            if (window.gsap) window.gsap.killTweensOf([overlay, sheet]);
+            sheet.style.transition = 'none';
+            overlay.style.transition = 'none';
+            if (st.pointerId !== null && sheet.setPointerCapture) {
+              try { sheet.setPointerCapture(st.pointerId); } catch (e) {}
+            }
+          }
+
+          if (ev && ev.cancelable) ev.preventDefault();
+          var rawDy = clientY - st.startY;
+          var visualY = rawDy < 0
+            ? -Math.min(18, Math.pow(-rawDy, 0.62) * 1.35)
+            : rawDy;
+          var now = performance.now();
+          var dt = Math.max(now - st.lastTime, 8);
+          var instVel = (clientY - st.lastY) / dt;
+          st.velocity = st.velocity * 0.35 + instVel * 0.65;
+          st.lastY = clientY;
+          st.lastTime = now;
+          st.currentY = visualY;
+
+          sheet.style.transform = 'translate3d(0, ' + visualY.toFixed(1) + 'px, 0)';
+          var progress = Math.max(0, Math.min(1, visualY / st.sheetHeight));
+          overlay.style.opacity = String((1 - progress * 0.88).toFixed(3));
+        }
+
+        function finishGesture(isCancel) {
+          if (!st.active) return;
+          var wasDragging = st.dragging;
+          var dist = st.currentY;
+          var sheetH = st.sheetHeight;
+          var lastT = st.lastTime;
+          var vel = st.velocity;
+          var pid = st.pointerId;
+          resetState();
+          if (pid !== null && sheet.releasePointerCapture) {
+            try { if (sheet.hasPointerCapture && sheet.hasPointerCapture(pid)) sheet.releasePointerCapture(pid); } catch (e) {}
+          }
+          if (!wasDragging) return;
+          overlay._justDraggedUntil = performance.now() + 260;
+
+          if (isCancel) {
+            snapBack();
+            return;
+          }
+          var recentVel = (performance.now() - lastT) < 70 ? vel : 0;
+          var flickedBack = recentVel < -0.22;
+          var flickedDown = recentVel > 0.38 && dist > 20;
+          var pastThreshold = dist >= sheetH * 0.35;
+          if (!flickedBack && (flickedDown || pastThreshold)) {
+            closeModal(overlay.id, { fromDrag: true, dragY: dist, velocity: Math.max(recentVel, 0) });
+          } else {
+            snapBack();
+          }
+        }
+
+        // Touch Events (iOS Safari + Chrome Android native 1:1 tracking & scroll handoff)
+        sheet.addEventListener('touchstart', function(e) {
+          if (!canDragNow()) return;
+          if (e.touches.length > 1) {
+            if (st.dragging) finishGesture(true);
+            else resetState();
+            return;
+          }
+          var t = e.changedTouches[0];
+          if (t) beginGesture(t.clientX, t.clientY, e.target, 'touch', t.identifier);
+        }, { passive: true });
+
+        sheet.addEventListener('touchmove', function(e) {
+          if (!st.active || st.touchId === null) return;
+          if (e.touches.length > 1) {
+            finishGesture(true);
+            return;
+          }
+          var t = null;
+          for (var i = 0; i < e.touches.length; i++) {
+            if (e.touches[i].identifier === st.touchId) { t = e.touches[i]; break; }
+          }
+          if (t) updateGesture(t.clientX, t.clientY, e);
+        }, { passive: false });
+
+        sheet.addEventListener('touchend', function(e) {
+          if (!st.active || st.touchId === null) return;
+          for (var i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === st.touchId) {
+              finishGesture(false);
+              return;
+            }
+          }
+        }, { passive: true });
+
+        sheet.addEventListener('touchcancel', function() {
+          if (st.active && st.touchId !== null) finishGesture(true);
+        }, { passive: true });
+
+        // Non-touch Pointer Events (mouse/pen testing on responsive viewports — zero double-firing with touch)
+        sheet.addEventListener('pointerdown', function(e) {
+          if (e.pointerType === 'touch' || e.button !== 0) return;
+          beginGesture(e.clientX, e.clientY, e.target, 'pointer', e.pointerId);
+        });
+
+        sheet.addEventListener('pointermove', function(e) {
+          if (e.pointerType === 'touch' || !st.active || st.pointerId !== e.pointerId) return;
+          updateGesture(e.clientX, e.clientY, e);
+        });
+
+        sheet.addEventListener('pointerup', function(e) {
+          if (e.pointerType === 'touch' || !st.active || st.pointerId !== e.pointerId) return;
+          finishGesture(false);
+        });
+
+        sheet.addEventListener('pointercancel', function(e) {
+          if (e.pointerType === 'touch' || !st.active || st.pointerId !== e.pointerId) return;
+          finishGesture(true);
+        });
+
+        // Backdrop touchmove guard: prevents iOS Safari rubber-band & Chrome Android Pull-to-Refresh on dimmed overlay
+        overlay.addEventListener('touchmove', function(e) {
+          if (!overlay.classList.contains('active')) return;
+          if (e.target === overlay && e.cancelable) {
+            e.preventDefault();
+            return;
+          }
+          if (st.dragging && e.cancelable) {
+            e.preventDefault();
+            return;
+          }
+          var scroller = findScrollableAncestor(e.target, sheet);
+          if (!scroller && e.cancelable) {
+            e.preventDefault();
+          }
+        }, { passive: false });
       }
 
       window.openSubQR = function(e) {
@@ -6503,18 +7219,31 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       window.closeDirectConnectModal = function() { closeModal('directConnectModal'); };
 
       document.querySelectorAll('.qr-modal').forEach(function(m) {
+        bindBottomSheetGestures(m);
         m.addEventListener('click', function(e) {
+          if (performance.now() < (m._justDraggedUntil || 0)) return;
           if (e.target === m) closeModal(m.id);
         });
       });
       document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
-          closeModal('qrModal');
-          closeModal('directConnectModal');
-          closeModal('subQrCenterModal');
-          closeModal('gamingDnsModal');
+          var closeOrder = ['qrModal', 'gamingDnsModal', 'directConnectModal', 'subQrCenterModal', 'serversModal'];
+          for (var i = 0; i < closeOrder.length; i++) {
+            var el = document.getElementById(closeOrder[i]);
+            if (el && el.classList.contains('active')) {
+              closeModal(el.id);
+              return;
+            }
+          }
         }
       });
+      window.addEventListener('resize', function() {
+        var sMod = document.getElementById('serversModal');
+        if (window.innerWidth > 768 && sMod && sMod.classList.contains('active')) {
+          closeModal('serversModal');
+          setServersExpanded(true, true);
+        }
+      }, { passive: true });
 
       setupProtocols();
       initServerFilters();
@@ -7436,17 +8165,37 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         window.syncDnsMobileTabsIndicator(!!instant);
         const bodyEl = document.getElementById('dnsModalBody');
         if (bodyEl) bodyEl.scrollTop = 0;
-        if (window.gsap && !prefersReducedMotion && !instant && window.innerWidth <= 768) {
+        if (window.gsap && !prefersReducedMotion && !instant) {
           const shown = modalEl.querySelectorAll('.dns-box[data-dns-tab="' + valid + '"], .dns-guide-tip[data-dns-tab="' + valid + '"]');
           if (shown.length) {
             window.gsap.fromTo(
               shown,
-              { y: 7, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.22, ease: 'power3.out', stagger: 0.03, overwrite: 'auto', clearProps: 'transform,opacity' }
+              { y: 6, opacity: 0 },
+              { y: 0, opacity: 1, duration: 0.22, ease: 'power3.out', stagger: 0.028, overwrite: 'auto', clearProps: 'transform,opacity' }
             );
           }
         }
       };
+
+      const dnsTabsBarEl = document.getElementById('dnsMobileTabs');
+      if (dnsTabsBarEl && !dnsTabsBarEl._kbdBound) {
+        dnsTabsBarEl._kbdBound = true;
+        dnsTabsBarEl.addEventListener('keydown', function(e) {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const btns = Array.from(dnsTabsBarEl.querySelectorAll('.dns-tab-btn:not(.is-hidden)'));
+          if (btns.length < 2) return;
+          const idx = btns.indexOf(document.activeElement);
+          if (idx === -1) return;
+          e.preventDefault();
+          const isRtl = document.documentElement.getAttribute('dir') === 'rtl';
+          const dir = (e.key === 'ArrowRight' ? 1 : -1) * (isRtl ? -1 : 1);
+          const next = btns[(idx + dir + btns.length) % btns.length];
+          if (next) {
+            next.focus();
+            window.switchDnsMobileTab(next.getAttribute('data-tab') || 'setup');
+          }
+        });
+      }
 
       window.addEventListener('resize', function() {
         if (isDnsModalVisible()) window.syncDnsMobileTabsIndicator(true);
