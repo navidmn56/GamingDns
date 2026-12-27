@@ -1289,7 +1289,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 2, 2), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 2, 3), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1306,6 +1306,9 @@ def run_tests() -> None:
             stream_conf2 = render_dns_configs.render_nginx_stream_conf()
             assert "map_hash_max_size 4096;" in stream_conf2, stream_conf2
             assert "map_hash_bucket_size 128;" in stream_conf2, stream_conf2
+            assert "limit_conn sni_conn 250;" in stream_conf2, stream_conf2
+            assert "proxy_connect_timeout 10s;" in stream_conf2, stream_conf2
+            assert "proxy_timeout 900s;" in stream_conf2, stream_conf2
             assert "resolver 1.1.1.1 8.8.8.8 9.9.9.9 valid=60s ipv6=off;" in stream_conf2, stream_conf2
             assert "resolver_timeout 3s;" in stream_conf2, stream_conf2
             assert 'default "";' in stream_conf2, stream_conf2
@@ -1319,6 +1322,7 @@ def run_tests() -> None:
                 "google.com",
                 "accounts.google.com",
                 "googleapis.com",
+                "storage.googleapis.com",
                 "clients6.google.com",
                 "cloudflare.com",
                 "workers.dev",
@@ -1326,6 +1330,9 @@ def run_tests() -> None:
                 "trycloudflare.com",
                 "azureedge.net",
                 "azurefd.net",
+                "blob.core.windows.net",
+                "sentry.io",
+                "segment.io",
                 "livekit.cloud",
                 "github.com",
                 "githubusercontent.com",
@@ -1346,11 +1353,28 @@ def run_tests() -> None:
                 "claudeusercontent.com",
                 "claudemcpclient.com",
                 "gemini.google.com",
+                "gemini.gstatic.com",
+                "geminiweb-pa.clients6.google.com",
+                "waa-pa.clients6.google.com",
+                "jnn-pa.googleapis.com",
+                "signaler-pa.clients6.google.com",
+                "geller-pa.googleapis.com",
                 "aistudio.google.com",
                 "generativelanguage.googleapis.com",
                 "antigravity.google",
+                "antigravity-unleash.goog",
+                "antigravity-pa.googleapis.com",
+                "antigravity.googleapis.com",
+                "antigravity.static.usercontent.goog",
                 "daily-cloudcode-pa.googleapis.com",
+                "autopush-cloudcode-pa.googleapis.com",
+                "oauth2.googleapis.com",
                 "alkalimakersuite-pa.clients6.google.com",
+                "arkoselabs.com",
+                "funcaptcha.com",
+                "statsig.com",
+                "o1158394.ingest.us.sentry.io",
+                "o33249.ingest.sentry.io",
                 "deepseek.com",
                 "ai.cloudflare.com",
                 "gateway.ai.cloudflare.com",
