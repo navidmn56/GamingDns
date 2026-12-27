@@ -856,6 +856,41 @@ class IpsetStateStore:
                 except OSError:
                     pass
 
+    def _prune_canary_log(self, now_sec: int, max_age_sec: int = 180) -> list[str]:
+        """Prune expired canary entries (> max_age_sec) so temporary client IPs never linger on disk."""
+        log_path_str = self.cfg.canary_log_file
+        if not log_path_str:
+            return []
+        p = Path(log_path_str)
+        if not p.is_file():
+            return []
+        try:
+            raw = p.read_bytes()
+            if len(raw) > 512 * 1024:
+                tail_chunk = raw[-128 * 1024 :]
+                nl_idx = tail_chunk.find(b"\n")
+                raw = tail_chunk[nl_idx + 1 :] if nl_idx >= 0 else tail_chunk
+            lines = raw.decode("utf-8", errors="ignore").splitlines()
+            cutoff = now_sec - max_age_sec
+            kept: list[str] = []
+            for line in lines:
+                parts = line.strip().split()
+                if len(parts) < 4:
+                    continue
+                try:
+                    ts = int(parts[0])
+                except ValueError:
+                    continue
+                if ts >= cutoff:
+                    kept.append(line.strip())
+            if len(kept) != len(lines) or len(raw) > 256 * 1024:
+                payload = ("\n".join(kept) + "\n") if kept else ""
+                p.write_text(payload, encoding="utf-8")
+            return kept
+        except Exception as exc:
+            LOG.debug("Failed pruning canary log %s: %s", p, exc)
+            return []
+
     def start_canary(self, sub_id: str, expected_ip: str = "") -> dict[str, Any]:
         cleaned_sub = validate_sub_id(sub_id)
         now_sec = int(time.time())
@@ -870,6 +905,7 @@ class IpsetStateStore:
             self._canary_nonces[nonce] = {"sub_id": cleaned_sub, "created_at": now_sec}
             sub_ips = self.get_sub_ips(cleaned_sub)
             is_reg = bool(expected_ip and any(item["ip"] == expected_ip for item in sub_ips))
+        self._prune_canary_log(now_sec)
         dom = self.cfg.doh_domain
         return {
             "ok": True,
@@ -895,38 +931,23 @@ class IpsetStateStore:
         seen = False
         seen_ip = ""
         proto = ""
-        log_path_str = self.cfg.canary_log_file
-        if log_path_str:
-            p = Path(log_path_str)
-            if p.is_file():
-                try:
-                    raw = p.read_bytes()
-                    if len(raw) > 512 * 1024:
-                        tail_chunk = raw[-128 * 1024 :]
-                        nl_idx = tail_chunk.find(b"\n")
-                        trimmed = tail_chunk[nl_idx + 1 :] if nl_idx >= 0 else tail_chunk
-                        p.write_bytes(trimmed)
-                        raw = trimmed
-                    elif len(raw) > 256 * 1024:
-                        raw = raw[-256 * 1024 :]
-                    for line in reversed(raw.decode("utf-8", errors="ignore").splitlines()):
-                        parts = line.strip().split()
-                        if len(parts) < 4:
-                            continue
-                        if parts[1].lower() != clean_nonce:
-                            continue
-                        try:
-                            ts = int(parts[0])
-                        except ValueError:
-                            continue
-                        if ts < created_at - 10:
-                            continue
-                        seen = True
-                        seen_ip = parts[2]
-                        proto = parts[3]
-                        break
-                except Exception as exc:
-                    LOG.debug("Failed reading canary log %s: %s", p, exc)
+        kept_lines = self._prune_canary_log(int(time.time()))
+        for line in reversed(kept_lines):
+            parts = line.strip().split()
+            if len(parts) < 4:
+                continue
+            if parts[1].lower() != clean_nonce:
+                continue
+            try:
+                ts = int(parts[0])
+            except ValueError:
+                continue
+            if ts < created_at - 10:
+                continue
+            seen = True
+            seen_ip = parts[2]
+            proto = parts[3]
+            break
 
         return {
             "ok": True,
@@ -1926,7 +1947,9 @@ class IranAgentHandler(BaseHTTPRequestHandler):
         self.request.settimeout(10.0)
 
     def log_message(self, format: str, *args: Any) -> None:
-        LOG.info("%s - %s", self.client_address[0], format % args)
+        msg = format % args
+        msg = re.sub(r"(/v1/sub/)[^/?\s]+", r"\1<redacted>", msg)
+        LOG.info("%s - %s", self.client_address[0], msg)
 
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")

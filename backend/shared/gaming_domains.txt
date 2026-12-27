@@ -445,9 +445,19 @@ europe-west4-aiplatform.googleapis.com
 asia-northeast1-aiplatform.googleapis.com
 asia-southeast1-aiplatform.googleapis.com
 
-# --- AI Services: DeepSeek ---
+# --- AI Services: DeepSeek (Web, API, Static Assets, Captcha, APM & Support) ---
+# Note: Only exact third-party telemetry/captcha/support hosts are listed;
+# shared CDN roots (volccdn.com, volces.com, aliyuncs.com, bytegoofy.com,
+# bytescm.com, edgekey.net, cdngslb.com) are strictly forbidden.
 deepseek.com
 deepseek.ai
+geetest.com
+geetest.cn
+apm.volccdn.com
+lf3-data.volccdn.com
+apmplus.volces.com
+intercom.io
+intercomcdn.com
 
 # --- Cloudflare First-Party AI / Dashboard / API / Turnstile (Exact Only) ---
 # Note: cloudflare.com root, workers.dev, pages.dev, and trycloudflare.com
@@ -551,3 +561,53 @@ ollama.com
 civitai.com
 minimax.io
 hailuoai.video
+hailuoai.com
+qwen.ai
+qwenlm.ai
+kimi.ai
+kimi.com
+moonshot.ai
+moonshot.cn
+z.ai
+bigmodel.cn
+chatglm.cn
+venice.ai
+you.com
+phind.com
+duck.ai
+genspark.ai
+flowith.io
+kagi.com
+felo.ai
+lmarena.ai
+lmsys.org
+trae.ai
+devin.ai
+lovable.app
+zed.dev
+aider.chat
+factory.ai
+cognition.ai
+ampcode.com
+opencode.ai
+kilo.ai
+kilocode.ai
+supermaven.com
+klingai.com
+vidu.com
+vidu.studio
+fal.ai
+fal.media
+stability.ai
+dreamstudio.ai
+playground.com
+playgroundai.com
+elicit.com
+consensus.app
+scite.ai
+deepgram.com
+assemblyai.com
+cartesia.ai
+play.ht
+murf.ai
+fish.audio

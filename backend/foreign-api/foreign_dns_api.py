@@ -827,7 +827,9 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
         self.request.settimeout(10.0)
 
     def log_message(self, format: str, *args: Any) -> None:
-        LOG.info("%s - %s", self.client_address[0], format % args)
+        msg = format % args
+        msg = re.sub(r"(sub_id=)[^&\s]+", r"\1<redacted>", msg)
+        LOG.info("%s - %s", self.client_address[0], msg)
 
     def _send_cors_headers(self) -> None:
         raw_cfg = (self.server.cfg.cors_allow_origin or "").strip()

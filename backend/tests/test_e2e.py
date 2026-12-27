@@ -326,6 +326,17 @@ def test_config_renderer(tmp: Path) -> None:
     assert "proxy_pass http://127.0.0.1:8053;" in doh_nginx
     assert "proxy_set_header X-Forwarded-For $remote_addr;" in doh_nginx
     assert 'proxy_set_header CF-Connecting-IP "";' in doh_nginx
+    assert 'proxy_set_header Forwarded "";' in doh_nginx
+    assert 'proxy_set_header True-Client-IP "";' in doh_nginx
+    assert 'proxy_set_header X-Client-IP "";' in doh_nginx
+    assert 'proxy_set_header Via "";' in doh_nginx
+    assert 'proxy_set_header Referer "";' in doh_nginx
+    assert "access_log off;" in doh_nginx
+    assert "server_tokens off;" in doh_nginx
+    assert "limit_req_zone $binary_remote_addr zone=gdns_doh_req:10m rate=40r/s;" in doh_nginx
+    assert "limit_req_zone $binary_remote_addr zone=gdns_api_req:10m rate=10r/s;" in doh_nginx
+    assert "limit_req zone=gdns_doh_req burst=120 nodelay;" in doh_nginx
+    assert "limit_conn gdns_doh_conn 40;" in doh_nginx
     assert "proxy_add_x_forwarded_for" not in doh_nginx
     assert "return 444;" in doh_nginx
 
@@ -1289,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 2, 3), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 3, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1298,6 +1309,20 @@ def run_tests() -> None:
             assert "serve-expired-ttl: 86400" in ub_conf, ub_conf
             assert "serve-expired-reply-ttl: 30" in ub_conf, ub_conf
             assert "infra-cache-min-rtt: 10" in ub_conf, ub_conf
+            assert 'module-config: "validator iterator"' in ub_conf, ub_conf
+            assert "subnetcache" not in ub_conf, ub_conf
+            assert "log-queries: no" in ub_conf, ub_conf
+            assert "log-replies: no" in ub_conf, ub_conf
+            assert "minimal-responses: yes" in ub_conf, ub_conf
+            assert "ratelimit: 1000" in ub_conf, ub_conf
+            assert "do-ip6: no" in ub_conf, ub_conf
+
+            assert "useClientSubnet=false" in dd_conf, dd_conf
+            assert "setECSOverride(false)" in dd_conf, dd_conf
+            assert "addAction(AllRule(), SetDisableECSAction())" in dd_conf, dd_conf
+            assert "setVerbose(false)" in dd_conf, dd_conf
+            assert "clientIp:find(':')" in dd_conf, dd_conf
+
             assert len(redir_doms) == len(set(redir_doms)), "Duplicate domains in gaming_domains.txt"
             for valve_dom in ("steamgames.com", "steam-chat.com", "steamusercontent.com", "dota2.com", "steampowered.com", "steamserver.net"):
                 assert valve_dom in redir_doms, f"Missing Valve/CS2/Dota2 domain: {valve_dom}"
@@ -1339,8 +1364,27 @@ def run_tests() -> None:
                 "microsoft.com",
                 "hf.space",
                 "replit.dev",
+                "volccdn.com",
+                "volces.com",
+                "aliyuncs.com",
+                "bytegoofy.com",
+                "bytescm.com",
+                "edgekey.net",
+                "cdngslb.com",
+                "vercel.app",
+                "netlify.app",
+                "github.io",
             ):
                 assert forbidden_root not in redir_set, f"Broad/shared root must NOT be redirected: {forbidden_root}"
+            for new_bad in ("volccdn.com", "volces.com", "aliyuncs.com", "bytegoofy.com", "bytescm.com", "edgekey.net", "cdngslb.com", "vercel.app", "netlify.app", "github.io"):
+                bad_f = tmp / f"bad-{new_bad}.txt"
+                bad_f.write_text(f"{new_bad}\n", encoding="utf-8")
+                rejected = False
+                try:
+                    render_dns_configs.load_domains(bad_f)
+                except ValueError:
+                    rejected = True
+                assert rejected, f"Expected load_domains to reject shared root {new_bad}"
             for must_ai in (
                 "openai.com",
                 "chatgpt.com",
@@ -1376,6 +1420,22 @@ def run_tests() -> None:
                 "o1158394.ingest.us.sentry.io",
                 "o33249.ingest.sentry.io",
                 "deepseek.com",
+                "deepseek.ai",
+                "geetest.com",
+                "geetest.cn",
+                "apm.volccdn.com",
+                "lf3-data.volccdn.com",
+                "apmplus.volces.com",
+                "intercom.io",
+                "qwen.ai",
+                "kimi.ai",
+                "moonshot.ai",
+                "z.ai",
+                "venice.ai",
+                "trae.ai",
+                "klingai.com",
+                "fal.ai",
+                "stability.ai",
                 "ai.cloudflare.com",
                 "gateway.ai.cloudflare.com",
                 "dash.cloudflare.com",
@@ -1428,13 +1488,20 @@ def run_tests() -> None:
 
             # UI polish checks on index.html
             html_final = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
-            for removed_tok in ("initPhysicsCursor", "custom-physics-cursor", "has-custom-cursor", "physicsCursor", "cursor-ball"):
-                assert removed_tok not in html_final, f"Custom cursor leftover found: {removed_tok}"
+            for removed_tok in ("initPhysicsCursor", "custom-physics-cursor", "has-custom-cursor", "physicsCursor", "cursor-ball", "--ticket-purple", "purple-lamp", "fonts.googleapis.com/css2?family=Inter"):
+                assert removed_tok not in html_final, f"Legacy/AI-slop leftover found: {removed_tok}"
+            for xmas_tok in ("data-christmas", "snowCanvas", "christmasToggle", "christmasGarland", "santa-hat"):
+                assert xmas_tok in html_final, f"Missing Christmas theme element: {xmas_tok}"
             assert "@media (min-width: 769px)" in html_final and "right: 20px;" in html_final
             transformed_ok = render_dns_configs.transform_sub_html(
                 html_final, enable=True, api_port="", api_base_url="https://dns.example.net"
             )
             assert "apiBaseUrl: 'https://dns.example.net'" in transformed_ok
+
+            # Privacy log redaction checks
+            import inspect as _inspect
+            assert "<redacted>" in _inspect.getsource(foreign_dns_api.ForeignAPIHandler.log_message)
+            assert "<redacted>" in _inspect.getsource(iran_dns_agent.IranAgentHandler.log_message)
 
             # 16. Offline SNI short-circuit & remote :53 firewall-aware report rendering
             _rep_off = {
