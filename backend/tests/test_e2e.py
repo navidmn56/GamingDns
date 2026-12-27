@@ -1271,6 +1271,9 @@ def run_tests() -> None:
             assert "DNSAction.HeaderModify" in dd_conf, dd_conf
             assert "^/dq/([A-Za-z0-9_%-]+)/?$" in dd_conf, dd_conf
             assert "hpath:gsub('%?.*$', '')" in dd_conf, dd_conf
+            assert 'dbr:excludeRange({"127.0.0.0/8", "::1/128"})' in dd_conf, dd_conf
+            assert 'dbr:setQueryRate(600, 10, "Exceeded query rate", 30)' in dd_conf, dd_conf
+            assert 'dbr:setRCodeRate(DNSRCode.NXDOMAIN, 200, 10, "Exceeded NXDOMAIN rate", 30)' in dd_conf, dd_conf
 
             import re as _re
             iran_srv.store.sync_dnsdist_state()
