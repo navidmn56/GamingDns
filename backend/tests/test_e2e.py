@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 3, 0), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 4, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1488,15 +1488,100 @@ def run_tests() -> None:
 
             # UI polish checks on index.html
             html_final = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
-            for removed_tok in ("initPhysicsCursor", "custom-physics-cursor", "has-custom-cursor", "physicsCursor", "cursor-ball", "--ticket-purple", "purple-lamp", "fonts.googleapis.com/css2?family=Inter"):
-                assert removed_tok not in html_final, f"Legacy/AI-slop leftover found: {removed_tok}"
-            for xmas_tok in ("data-christmas", "snowCanvas", "christmasToggle", "christmasGarland", "santa-hat"):
+            for removed_tok in (
+                "initPhysicsCursor",
+                "custom-physics-cursor",
+                "has-custom-cursor",
+                "physicsCursor",
+                "cursor-ball",
+                "--ticket-purple",
+                "purple-lamp",
+                "fonts.googleapis.com/css2?family=Inter",
+                "api.qrserver.com",
+                "console.",
+                "window._subExpiry",
+                "window._serverFiltersReady",
+                "window._updateGamingDnsI18n",
+            ):
+                assert removed_tok not in html_final, f"Legacy/AI-slop/unsafe leftover found: {removed_tok}"
+            for bad_emoji in ("\u2600", "\U0001f319", "\u263e", "\U0001f31e"):
+                assert bad_emoji not in html_final, f"Theme emoji found in index.html: {bad_emoji!r}"
+            for xmas_tok in (
+                "data-christmas",
+                "snowCanvas",
+                "christmasToggle",
+                "christmasGarland",
+                "santa-hat",
+                "xmasWaveSway",
+                "xmasWaveGlow",
+                "xmas-bulb-group",
+            ):
                 assert xmas_tok in html_final, f"Missing Christmas theme element: {xmas_tok}"
+            for craft_tok in (
+                "--ease-out:",
+                "--ease-drawer:",
+                "theme-icon-stage",
+                'id="themeIconSun"',
+                'id="themeIconMoon"',
+                'id="announceEnRawSource"',
+                'html[dir="ltr"] .announce-body',
+                "text-align: left;",
+                'html[dir="ltr"] .dns-live-bottom-bar',
+                "left: 20px;",
+                "-webkit-user-select: none;",
+                "user-select: none;",
+                "user-select: text;",
+                ".select-text",
+            ):
+                assert craft_tok in html_final, f"Missing v0.4.0 UI/motion/security token: {craft_tok}"
             assert "@media (min-width: 769px)" in html_final and "right: 20px;" in html_final
             transformed_ok = render_dns_configs.transform_sub_html(
                 html_final, enable=True, api_port="", api_base_url="https://dns.example.net"
             )
             assert "apiBaseUrl: 'https://dns.example.net'" in transformed_ok
+
+            # 15b. English announcement admin CLI & Go-template-safe escaping + live API field
+            ann_file = tmp / "announce_en.txt"
+            ann_cli = REPO_ROOT / "backend" / "shared" / "set_announce_en.py"
+            subprocess.run(
+                [sys.executable, str(ann_cli), "--file", str(ann_file), "--no-redeploy", "--set", "Notice: {{ .sId }} <test> & update"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            show_out = subprocess.run(
+                [sys.executable, str(ann_cli), "--file", str(ann_file), "--show"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            assert show_out == "Notice: {{ .sId }} <test> & update", show_out
+
+            transformed_ann = render_dns_configs.transform_sub_html(
+                html_final,
+                enable=True,
+                api_port="",
+                api_base_url="https://dns.example.net",
+                announce_en=show_out,
+            )
+            assert "&#123;&#123; .sId &#125;&#125; &lt;test&gt; &amp; update" in transformed_ann
+
+            # Live GET /api/dns/status exposes announce_en from ANNOUNCE_EN_FILE
+            old_cfg_ann = foreign_srv.cfg
+            foreign_srv.cfg = foreign_dns_api.ForeignConfig(**{**old_cfg_ann.__dict__, "announce_en_file": str(ann_file)})
+            try:
+                st_code, st_ann = http_json("GET", f"{foreign_url}/api/dns/status?sub_id=sub-active-1")
+                assert st_code == 200 and st_ann.get("announce_en") == show_out, (st_code, st_ann)
+            finally:
+                foreign_srv.cfg = old_cfg_ann
+
+            subprocess.run(
+                [sys.executable, str(ann_cli), "--file", str(ann_file), "--no-redeploy", "--clear"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert ann_file.read_text(encoding="utf-8") == ""
 
             # Privacy log redaction checks
             import inspect as _inspect

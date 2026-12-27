@@ -31,6 +31,7 @@
   </script>
   <style>
     :root {
+      color-scheme: light;
       --bg-canvas: #f6f6f4;
       --bg-surface: #ffffff;
       --bg-elevated: #f0f0ec;
@@ -69,9 +70,13 @@
       --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       --garland-wire: #3f434a;
       --modal-backdrop: rgba(17, 18, 21, 0.56);
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+      --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
     }
 
     [data-theme="dark"] {
+      color-scheme: dark;
       --bg-canvas: #111215;
       --bg-surface: #18191d;
       --bg-elevated: #1f2127;
@@ -120,6 +125,22 @@
       overflow-x: hidden;
       background-color: var(--bg-canvas);
       color: var(--text-primary);
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html.theme-transitioning body,
+    html.theme-transitioning .metrics-panel,
+    html.theme-transitioning .panel,
+    html.theme-transitioning .gaming-dns-card,
+    html.theme-transitioning .links-section,
+    html.theme-transitioning .announce-card,
+    html.theme-transitioning .ctrl-btn,
+    html.theme-transitioning .xmas-pill,
+    html.theme-transitioning .dns-live-bottom-bar {
+      transition: background-color 220ms var(--ease-out), border-color 220ms var(--ease-out), color 220ms var(--ease-out);
     }
 
     html[data-lang="fa"] body {
@@ -139,6 +160,37 @@
       overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    button, a, h1, h2, h3, label,
+    .topbar, .brand-group, .metrics-panel,
+    .dns-live-bottom-bar, .sub-footer {
+      -webkit-user-select: none;
+      -moz-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    input, textarea, [contenteditable="true"],
+    .select-text, .url-box, .url-box *,
+    .modal-link-text, .dns-copy-code {
+      -webkit-user-select: text;
+      -moz-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
+
+    .select-text, .url-box, .modal-link-text, .dns-copy-code {
+      cursor: text;
+    }
+
+    ::selection {
+      background-color: var(--accent-soft);
+      color: var(--text-primary);
     }
 
     body.modal-open {
@@ -155,6 +207,11 @@
       background: none;
       border: none;
       touch-action: manipulation;
+      transition: transform 160ms var(--ease-out);
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
     }
 
     button:focus-visible,
@@ -199,30 +256,49 @@
       top: 0;
       left: 0;
       right: 0;
-      height: 30px;
+      height: 52px;
       pointer-events: none;
       z-index: 40;
       overflow: hidden;
       opacity: 1;
-      transition: opacity 0.25s ease;
+      transition: opacity 240ms var(--ease-out);
     }
 
     .xmas-garland svg {
       width: 100%;
-      height: 30px;
+      height: 52px;
       display: block;
     }
 
-    .xmas-bulb {
-      animation: xmasTwinkle 3.2s ease-in-out infinite;
+    .xmas-bulb-group {
+      transform-box: fill-box;
+      transform-origin: center top;
+      animation: xmasWaveSway 4.2s var(--ease-in-out) infinite;
     }
-    .xmas-bulb:nth-child(2n) { animation-delay: 0.7s; animation-duration: 3.8s; }
-    .xmas-bulb:nth-child(3n) { animation-delay: 1.4s; animation-duration: 2.9s; }
-    .xmas-bulb:nth-child(5n) { animation-delay: 2.1s; animation-duration: 4.1s; }
 
-    @keyframes xmasTwinkle {
-      0%, 100% { opacity: 0.96; }
+    .xmas-bulb {
+      animation: xmasWaveGlow 3.6s ease-in-out infinite;
+    }
+
+    .xmas-bulb-halo {
+      transform-box: fill-box;
+      transform-origin: center center;
+      animation: xmasHaloWave 3.6s ease-in-out infinite;
+    }
+
+    @keyframes xmasWaveSway {
+      0%, 100% { transform: translateY(0px) rotate(-2.2deg); }
+      50% { transform: translateY(2px) rotate(2.2deg); }
+    }
+
+    @keyframes xmasWaveGlow {
+      0%, 100% { opacity: 0.98; }
       50% { opacity: 0.56; }
+    }
+
+    @keyframes xmasHaloWave {
+      0%, 100% { opacity: 0.30; transform: scale(1.06); }
+      50% { opacity: 0.10; transform: scale(0.86); }
     }
 
     #snowCanvas {
@@ -269,7 +345,7 @@
       width: 100%;
       max-width: 880px;
       margin: 0 auto;
-      padding: 40px 18px 88px;
+      padding: 58px 18px 88px;
       display: flex;
       flex-direction: column;
       gap: 14px;
@@ -397,7 +473,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
       white-space: nowrap;
     }
 
@@ -411,6 +487,42 @@
       width: 36px;
       padding: 0;
       justify-content: center;
+    }
+
+    .theme-icon-stage {
+      position: relative;
+      width: 16px;
+      height: 16px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .theme-icon-stage .theme-svg-icon {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      transition: transform 240ms var(--ease-out), opacity 200ms var(--ease-out);
+    }
+
+    html[data-theme="dark"] #themeIconSun {
+      opacity: 1;
+      transform: rotate(0deg) scale(1);
+    }
+
+    html[data-theme="dark"] #themeIconMoon {
+      opacity: 0;
+      transform: rotate(55deg) scale(0.55);
+    }
+
+    html[data-theme="light"] #themeIconSun {
+      opacity: 0;
+      transform: rotate(-55deg) scale(0.55);
+    }
+
+    html[data-theme="light"] #themeIconMoon {
+      opacity: 1;
+      transform: rotate(0deg) scale(1);
     }
 
     .xmas-pill {
@@ -500,11 +612,21 @@
     }
 
     .announce-body {
+      width: 100%;
       font-size: 0.85rem;
+      line-height: 1.65;
       color: var(--text-secondary);
       white-space: pre-line;
       word-break: break-word;
-      max-width: 74ch;
+      text-align: start;
+    }
+
+    html[dir="ltr"] .announce-body {
+      text-align: left;
+    }
+
+    html[dir="rtl"] .announce-body {
+      text-align: right;
     }
 
     .announce-link {
@@ -772,7 +894,7 @@
       justify-content: center;
       gap: 8px;
       flex: 1 1 170px;
-      transition: background-color 0.15s ease, transform 0.1s ease;
+      transition: background-color 150ms ease, transform 160ms var(--ease-out);
     }
 
     .btn-primary:hover {
@@ -780,7 +902,7 @@
     }
 
     .btn-primary:active {
-      transform: scale(0.99);
+      transform: scale(0.97);
     }
 
     .btn-primary.copied {
@@ -911,12 +1033,14 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
     }
 
-    .qr-box:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+    @media (hover: hover) and (pointer: fine) {
+      .qr-box:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+      }
     }
 
     #qrcode {
@@ -1094,7 +1218,79 @@
     }
 
     .dns-selectable {
-      user-select: all;
+      -webkit-user-select: text;
+      -moz-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+      cursor: text;
+    }
+
+    .dns-copy-field {
+      width: 100%;
+      min-height: 36px;
+      padding: 5px 6px 5px 10px;
+      border-radius: 7px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      direction: ltr;
+      text-align: left;
+      transition: border-color 150ms ease;
+    }
+
+    .dns-copy-field:hover {
+      border-color: var(--accent-border);
+    }
+
+    .dns-copy-field.is-inline {
+      width: auto;
+      padding: 4px 5px 4px 11px;
+    }
+
+    .dns-copy-code {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-primary);
+      overflow-x: auto;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+      scrollbar-width: thin;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dns-copy-code.is-ip {
+      font-size: 0.83rem;
+      flex: 0 1 auto;
+    }
+
+    .dns-copy-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
+    }
+
+    .dns-copy-icon-btn:hover:not(:disabled) {
+      background: var(--bg-hover);
+      border-color: var(--accent-border);
+      color: var(--text-primary);
+    }
+
+    .dns-copy-icon-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
 
     .dns-open-modal-btn {
@@ -1546,16 +1742,22 @@
       position: fixed;
       inset: 0;
       z-index: 900;
-      display: none;
+      display: flex;
       align-items: center;
       justify-content: center;
       padding: 16px;
       background: var(--modal-backdrop);
       backdrop-filter: blur(4px);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 200ms var(--ease-out), visibility 200ms var(--ease-out);
     }
 
     .qr-modal.active {
-      display: flex;
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
     }
 
     .qr-modal-content {
@@ -1572,6 +1774,15 @@
       flex-direction: column;
       gap: 12px;
       box-shadow: var(--shadow-modal);
+      transform-origin: center;
+      opacity: 0;
+      transform: translateY(8px) scale(0.96);
+      transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
+    }
+
+    .qr-modal.active .qr-modal-content {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
 
     .gaming-dns-modal-content {
@@ -1651,6 +1862,15 @@
       max-width: 310px;
       width: 100%;
       box-shadow: var(--shadow-modal);
+      transform-origin: center;
+      opacity: 0;
+      transform: scale(0.96);
+      transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
+    }
+
+    .qr-modal.active .sub-qr-center-card {
+      opacity: 1;
+      transform: scale(1);
     }
 
     .sub-qr-box-inner {
@@ -2389,7 +2609,7 @@
       font-weight: 600;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.18s ease, transform 0.18s ease;
+      transition: opacity 220ms ease, transform 220ms ease;
       max-width: calc(100vw - 32px);
       text-align: center;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
@@ -2412,6 +2632,11 @@
         max-width: 420px;
       }
 
+      html[dir="ltr"] .dns-live-bottom-bar {
+        left: 20px;
+        right: auto;
+      }
+
       .toast-feedback {
         bottom: 24px;
       }
@@ -2419,7 +2644,7 @@
 
     @media (max-width: 768px) {
       .shell {
-        padding: 36px 12px 92px;
+        padding: 54px 12px 92px;
         gap: 12px;
       }
 
@@ -2477,6 +2702,8 @@
         border-radius: 16px 16px 0 0;
         border-bottom: none;
         padding: 18px 16px 22px;
+        transform: translateY(24px);
+        transition: opacity 220ms var(--ease-out), transform 320ms var(--ease-drawer);
       }
 
       #subQrCenterModal {
@@ -2486,15 +2713,26 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
+      .xmas-bulb-group,
       .xmas-bulb,
+      .xmas-bulb-halo,
       .dns-refresh-btn.is-spinning svg {
         animation: none !important;
+      }
+      .qr-modal-content,
+      .sub-qr-center-card,
+      html[data-theme="dark"] #themeIconSun,
+      html[data-theme="dark"] #themeIconMoon,
+      html[data-theme="light"] #themeIconSun,
+      html[data-theme="light"] #themeIconMoon {
+        transform: none !important;
+        transition: opacity 150ms ease !important;
       }
       #snowCanvas {
         display: none !important;
       }
-      * {
-        transition-duration: 0.01ms !important;
+      button:active:not(:disabled) {
+        transform: none !important;
       }
     }
   </style>
@@ -2502,7 +2740,7 @@
 <body>
   <!-- Christmas Fairy Light Garland -->
   <div class="xmas-garland" id="christmasGarland" aria-hidden="true">
-    <svg viewBox="0 0 1200 30" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" id="garlandSvg"></svg>
+    <svg viewBox="0 0 1440 52" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" id="garlandSvg"></svg>
   </div>
   <canvas id="snowCanvas" aria-hidden="true"></canvas>
 
@@ -2519,8 +2757,9 @@
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
       </div>
-      <div class="announce-body" id="announceBody" dir="auto"></div>
+      <div class="announce-body" id="announceBody"></div>
       <div id="announceRawSource" style="display:none !important;" aria-hidden="true">{{ if .announce }}{{ .announce }}{{ else if .subAnnounce }}{{ .subAnnounce }}{{ end }}</div>
+      <div id="announceEnRawSource" style="display:none !important;" aria-hidden="true"></div>
     </section>
 
     <!-- Top Header -->
@@ -2555,9 +2794,11 @@
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
           <span id="langLabel">FA</span>
         </button>
-        <button type="button" class="ctrl-btn icon-only" id="themeToggle" aria-label="Toggle dark/light theme">
-          <svg class="icon icon-sm" id="themeIconSun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-14.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
-          <svg class="icon icon-sm" id="themeIconMoon" viewBox="0 0 24 24" aria-hidden="true" style="display:none;"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <button type="button" class="ctrl-btn icon-only" id="themeToggle" aria-label="Toggle dark/light theme" aria-pressed="false">
+          <span class="theme-icon-stage" aria-hidden="true">
+            <svg class="icon icon-sm theme-svg-icon" id="themeIconSun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-14.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+            <svg class="icon icon-sm theme-svg-icon" id="themeIconMoon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </span>
         </button>
       </div>
     </header>
@@ -2737,7 +2978,7 @@
       <div class="dns-card-actions">
         <button type="button" class="dns-ip-copy-pill" id="dnsCardCopyBtn" onclick="copyGamingDnsIp(this)" title="Copy DNS">
           <span class="dns-ip-prefix">DNS</span>
-          <span class="dns-ip-mono dns-selectable" id="dnsCardPrimaryIp">...</span>
+          <span class="dns-ip-mono" id="dnsCardPrimaryIp">...</span>
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         </button>
         <button type="button" class="dns-open-modal-btn" id="dnsOpenModalBtn" onclick="openGamingDnsModal()">
@@ -2896,10 +3137,12 @@
         <div class="dns-box">
           <div class="dns-box-head"><span id="lblDnsAddressTitle">آدرس سرور DNS</span></div>
           <div class="dns-address-row">
-            <button type="button" class="dns-address-chip" id="dnsModalCopyBtn" onclick="copyGamingDnsIp(this)">
-              <span class="dns-ip-mono dns-selectable" id="dnsModalPrimaryIp">...</span>
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            </button>
+            <div class="dns-copy-field is-inline">
+              <code class="dns-copy-code is-ip select-text" id="dnsModalPrimaryIp">...</code>
+              <button type="button" class="dns-copy-icon-btn" id="dnsModalCopyBtn" onclick="copyGamingDnsIp(this)" aria-label="Copy DNS IP" title="Copy DNS IP">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>
             <span class="dns-secondary-note" id="lblDnsSecondaryNote">Secondary DNS را خالی بگذارید</span>
           </div>
         </div>
@@ -2911,17 +3154,21 @@
           </div>
           <div class="dns-doh-row">
             <span class="dns-doh-label" id="lblDnsDohPrimary">۱. لینک اصلی DoH (توکن اختصاصی + قفل IP):</span>
-            <button type="button" class="dns-doh-copy-btn" id="dnsDohPrimaryCopyBtn" onclick="copyGamingDnsDoh(1, this)">
-              <span class="dns-doh-url dns-selectable" id="dnsDohPrimaryUrl">--</span>
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            </button>
+            <div class="dns-copy-field">
+              <code class="dns-copy-code select-text" id="dnsDohPrimaryUrl">--</code>
+              <button type="button" class="dns-copy-icon-btn" id="dnsDohPrimaryCopyBtn" onclick="copyGamingDnsDoh(1, this)" aria-label="Copy primary DoH URL" title="Copy primary DoH URL">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>
           </div>
           <div class="dns-doh-row">
             <span class="dns-doh-label" id="lblDnsDohSecondary">۲. لینک دوم DoH (پشتیبان — بر پایه IP ثبت‌شده):</span>
-            <button type="button" class="dns-doh-copy-btn" id="dnsDohSecondaryCopyBtn" onclick="copyGamingDnsDoh(2, this)">
-              <span class="dns-doh-url dns-selectable" id="dnsDohSecondaryUrl">--</span>
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-            </button>
+            <div class="dns-copy-field">
+              <code class="dns-copy-code select-text" id="dnsDohSecondaryUrl">--</code>
+              <button type="button" class="dns-copy-icon-btn" id="dnsDohSecondaryCopyBtn" onclick="copyGamingDnsDoh(2, this)" aria-label="Copy secondary DoH URL" title="Copy secondary DoH URL">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>
           </div>
           <div class="dns-doh-actions">
             <button type="button" class="dns-doh-mini-btn is-lock-on" id="dnsDohLockToggleBtn" onclick="toggleGamingDnsDohIpLock()">
@@ -2948,7 +3195,7 @@
             </button>
           </div>
           <div class="dns-detected-row">
-            <span class="dns-ip-mono dns-selectable" id="dnsDetectedIpVal">--</span>
+            <span class="dns-ip-mono select-text" id="dnsDetectedIpVal">--</span>
             <span class="dns-reg-tag" id="dnsDetectedIpTag">--</span>
           </div>
           <div class="dns-vpn-alert" id="dnsVpnWarning" role="alert">
@@ -3017,7 +3264,7 @@
         <span class="modal-title-text">Server QR Code</span>
       </h3>
       <div class="modal-qr-container" id="modalQRContainer"></div>
-      <div class="modal-link-text" id="modalLinkText" tabindex="0"></div>
+      <div class="modal-link-text select-text" id="modalLinkText" tabindex="0"></div>
       <div class="modal-actions">
         <button class="btn btn-primary" type="button" onclick="copyFromModal()">
           <span class="modal-copy-text">کپی لینک</span>
@@ -3046,7 +3293,7 @@
   <!-- Toast -->
   <div class="toast-feedback" id="toastFeedback" role="status" aria-live="polite"></div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script>
     (function() {
       'use strict';
@@ -3091,13 +3338,15 @@
         if (!svg) return;
         svg.replaceChildren();
         var wire = document.createElementNS(SVG_NS, 'path');
-        var d = 'M0,4 ';
-        var segW = 80;
-        var count = 15;
+        var segW = 240;
+        var count = 6;
+        var yPeak = 6;
+        var yCtrl = 54;
+        var d = 'M0,' + yPeak + ' ';
         for (var i = 0; i < count; i++) {
           var x1 = i * segW + segW * 0.5;
           var x2 = (i + 1) * segW;
-          d += 'Q' + x1 + ',16 ' + x2 + ',4 ';
+          d += 'Q' + x1 + ',' + yCtrl + ' ' + x2 + ',' + yPeak + ' ';
         }
         wire.setAttribute('d', d);
         wire.setAttribute('stroke', 'var(--garland-wire)');
@@ -3106,31 +3355,59 @@
         svg.appendChild(wire);
 
         var palette = ['#ef4444', '#fbbf24', '#22c55e', '#fb923c', '#38bdf8'];
-        for (var j = 0; j < count * 2; j++) {
-          var cx = j * 40 + 20;
-          var mod = cx % segW;
-          var t = mod / segW;
-          var y = 4 + 4 * t * (1 - t) * 12;
-          var col = palette[j % palette.length];
+        var stops = [0.14, 0.32, 0.50, 0.68, 0.86];
+        var idx = 0;
+        for (var s = 0; s < count; s++) {
+          for (var k = 0; k < stops.length; k++) {
+            var t = stops[k];
+            var cx = s * segW + t * segW;
+            var cy = (1 - t) * (1 - t) * yPeak + 2 * (1 - t) * t * yCtrl + t * t * yPeak;
+            var col = palette[idx % palette.length];
+            var delay = (idx * 0.13).toFixed(2) + 's';
 
-          var cap = document.createElementNS(SVG_NS, 'rect');
-          cap.setAttribute('x', String(cx - 2.5));
-          cap.setAttribute('y', String(y - 1));
-          cap.setAttribute('width', '5');
-          cap.setAttribute('height', '4');
-          cap.setAttribute('rx', '1');
-          cap.setAttribute('fill', '#4b5563');
-          svg.appendChild(cap);
+            var grp = document.createElementNS(SVG_NS, 'g');
+            grp.setAttribute('class', 'xmas-bulb-group');
+            grp.style.animationDelay = delay;
 
-          var bulb = document.createElementNS(SVG_NS, 'ellipse');
-          bulb.setAttribute('class', 'xmas-bulb');
-          bulb.setAttribute('cx', String(cx));
-          bulb.setAttribute('cy', String(y + 6.5));
-          bulb.setAttribute('rx', '3.1');
-          bulb.setAttribute('ry', '4.6');
-          bulb.setAttribute('fill', col);
-          bulb.style.filter = 'drop-shadow(0 0 4px ' + col + ')';
-          svg.appendChild(bulb);
+            var halo = document.createElementNS(SVG_NS, 'circle');
+            halo.setAttribute('class', 'xmas-bulb-halo');
+            halo.setAttribute('cx', cx.toFixed(1));
+            halo.setAttribute('cy', (cy + 8.5).toFixed(1));
+            halo.setAttribute('r', '9.5');
+            halo.setAttribute('fill', col);
+            halo.style.animationDelay = delay;
+            grp.appendChild(halo);
+
+            var cap = document.createElementNS(SVG_NS, 'rect');
+            cap.setAttribute('x', (cx - 2.6).toFixed(1));
+            cap.setAttribute('y', (cy - 0.5).toFixed(1));
+            cap.setAttribute('width', '5.2');
+            cap.setAttribute('height', '4.2');
+            cap.setAttribute('rx', '1');
+            cap.setAttribute('fill', '#4b5563');
+            grp.appendChild(cap);
+
+            var bulb = document.createElementNS(SVG_NS, 'ellipse');
+            bulb.setAttribute('class', 'xmas-bulb');
+            bulb.setAttribute('cx', cx.toFixed(1));
+            bulb.setAttribute('cy', (cy + 8).toFixed(1));
+            bulb.setAttribute('rx', '3.3');
+            bulb.setAttribute('ry', '5.0');
+            bulb.setAttribute('fill', col);
+            bulb.style.animationDelay = delay;
+            grp.appendChild(bulb);
+
+            var spec = document.createElementNS(SVG_NS, 'ellipse');
+            spec.setAttribute('cx', (cx - 1.1).toFixed(1));
+            spec.setAttribute('cy', (cy + 6.2).toFixed(1));
+            spec.setAttribute('rx', '0.9');
+            spec.setAttribute('ry', '1.8');
+            spec.setAttribute('fill', 'rgba(255,255,255,0.55)');
+            grp.appendChild(spec);
+
+            svg.appendChild(grp);
+            idx += 1;
+          }
         }
       }
 
@@ -3488,12 +3765,19 @@
       var currentModalTitleKey = 'server_qr';
       var isRawTemplatePreview = '{{ .sId }}'.indexOf('{' + '{') !== -1 || '{{ .total }}'.indexOf('{' + '{') !== -1;
 
+      var subExpiryTs = 0;
+      var serverFiltersReady = false;
+      var updateGamingDnsI18n = function() {};
+      var subAnnounceState = { fa: '', en: '', dismissedKey: '' };
+      var themeAnimTimer = 0;
+
       function updateThemeIcons() {
         var isLight = root.getAttribute('data-theme') === 'light';
-        var sun = document.getElementById('themeIconSun');
-        var moon = document.getElementById('themeIconMoon');
-        if (sun) sun.style.display = isLight ? 'none' : '';
-        if (moon) moon.style.display = isLight ? '' : 'none';
+        var btn = document.getElementById('themeToggle');
+        if (btn) {
+          btn.setAttribute('aria-pressed', String(isLight));
+          btn.setAttribute('title', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+        }
       }
       updateThemeIcons();
 
@@ -3504,9 +3788,14 @@
       if (themeToggle) {
         themeToggle.addEventListener('click', function() {
           var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.classList.add('theme-transitioning');
           root.setAttribute('data-theme', next);
           try { localStorage.setItem('subTheme', next); } catch (e) {}
           updateThemeIcons();
+          clearTimeout(themeAnimTimer);
+          themeAnimTimer = setTimeout(function() {
+            root.classList.remove('theme-transitioning');
+          }, 260);
         });
       }
 
@@ -3872,7 +4161,7 @@
         setT('metricCalendarVal', 'gregorian');
 
         var demoExp = Math.floor(Date.now() / 1000) + 14 * 86400;
-        window._subExpiry = demoExp;
+        subExpiryTs = demoExp;
         var expTxt = document.getElementById('expiryText');
         if (expTxt && expTxt.parentNode) expTxt.parentNode.removeChild(expTxt);
         var expEl = document.getElementById('expiryDisplay');
@@ -3935,11 +4224,15 @@
           }
           list.forEach(function(tn) { tn.nodeValue = tn.nodeValue.replace(/\{\{[^}]*\}\}/g, '').trim(); });
         }
+        var faAnn = document.getElementById('announceRawSource');
+        var enAnn = document.getElementById('announceEnRawSource');
+        if (faAnn && !faAnn.textContent.trim()) faAnn.textContent = 'برای دریافت آخرین آدرس‌ها همیشه لینک اشتراک را به‌روزرسانی کنید.';
+        if (enAnn && !enAnn.textContent.trim()) enAnn.textContent = 'Keep your subscription updated to receive the latest routes and DNS improvements.';
       }
       hydrateRawTemplatePreview();
 
       // ============================================================
-      // ANNOUNCEMENT CARD
+      // ANNOUNCEMENT CARD (DUAL FA / EN WITH PROPER LTR/RTL ALIGN)
       // ============================================================
       function decodeAnnounceValue(raw) {
         var val = String(raw || '').trim();
@@ -3970,33 +4263,62 @@
         if (last < text.length) container.appendChild(document.createTextNode(text.slice(last)));
       }
 
-      function initAnnounceCard() {
-        var rawEl = document.getElementById('announceRawSource');
-        var text = rawEl ? decodeAnnounceValue(rawEl.textContent) : '';
-        function show(msg) {
-          var card = document.getElementById('announceCard');
-          var body = document.getElementById('announceBody');
-          var closeBtn = document.getElementById('announceCloseBtn');
-          if (!card || !body || !msg) return;
-          var key = msg.slice(0, 64);
-          try { if (sessionStorage.getItem('subAnnounceDismissed') === key) return; } catch (e) {}
-          renderAnnounceSafe(body, msg);
-          card.style.display = '';
-          if (closeBtn && !closeBtn._bound) {
-            closeBtn._bound = true;
-            closeBtn.addEventListener('click', function() {
-              card.style.display = 'none';
-              try { sessionStorage.setItem('subAnnounceDismissed', key); } catch (e) {}
-            });
-          }
+      function refreshAnnounceCard() {
+        var card = document.getElementById('announceCard');
+        var body = document.getElementById('announceBody');
+        var closeBtn = document.getElementById('announceCloseBtn');
+        if (!card || !body) return;
+        var msg = currentLang === 'en'
+          ? (subAnnounceState.en || subAnnounceState.fa)
+          : (subAnnounceState.fa || subAnnounceState.en);
+        if (!msg) {
+          card.style.display = 'none';
+          return;
         }
-        if (text) { show(text); return; }
+        var key = (currentLang + ':' + msg).slice(0, 64);
+        var savedKey = '';
+        try { savedKey = sessionStorage.getItem('subAnnounceDismissed') || ''; } catch (e) {}
+        if (savedKey === key || subAnnounceState.dismissedKey === key) {
+          card.style.display = 'none';
+          return;
+        }
+        var hasPersian = /[\u0600-\u06FF]/.test(msg);
+        body.setAttribute('dir', hasPersian ? 'rtl' : 'ltr');
+        body.style.textAlign = currentLang === 'en' ? 'left' : 'right';
+        renderAnnounceSafe(body, msg);
+        card.style.display = '';
+        if (closeBtn && !closeBtn._bound) {
+          closeBtn._bound = true;
+          closeBtn.addEventListener('click', function() {
+            var activeMsg = currentLang === 'en'
+              ? (subAnnounceState.en || subAnnounceState.fa)
+              : (subAnnounceState.fa || subAnnounceState.en);
+            var activeKey = (currentLang + ':' + activeMsg).slice(0, 64);
+            subAnnounceState.dismissedKey = activeKey;
+            card.style.display = 'none';
+            try { sessionStorage.setItem('subAnnounceDismissed', activeKey); } catch (e) {}
+          });
+        }
+      }
+
+      function initAnnounceCard() {
+        var rawFaEl = document.getElementById('announceRawSource');
+        var rawEnEl = document.getElementById('announceEnRawSource');
+        subAnnounceState.fa = rawFaEl ? decodeAnnounceValue(rawFaEl.textContent) : '';
+        subAnnounceState.en = rawEnEl ? decodeAnnounceValue(rawEnEl.textContent) : '';
+        if (subAnnounceState.fa || subAnnounceState.en) {
+          refreshAnnounceCard();
+        }
+        if (subAnnounceState.fa) return;
         if (isRawTemplatePreview || typeof fetch !== 'function' || !/^https?:$/i.test(window.location.protocol)) return;
         fetch(window.location.href, { method: 'GET', headers: { Accept: 'text/plain' }, cache: 'no-store' })
           .then(function(r) {
             var h = r && r.headers ? (r.headers.get('Announce') || r.headers.get('announce') || '') : '';
             var dec = decodeAnnounceValue(h);
-            if (dec) show(dec);
+            if (dec) {
+              subAnnounceState.fa = dec;
+              refreshAnnounceCard();
+            }
           }).catch(function() {});
       }
       initAnnounceCard();
@@ -4182,7 +4504,7 @@
         var expEl = document.getElementById('expiryDisplay');
         var heroDays = document.getElementById('heroDaysCount');
         var exactDate = document.getElementById('exactExpiryDate');
-        var expiryTs = window._subExpiry || 0;
+        var expiryTs = subExpiryTs || 0;
         if (!expiryTs && expEl) {
           var raw = (expEl.getAttribute('data-expire') || expEl.textContent || '').trim();
           var n = parseInt(raw, 10);
@@ -4193,7 +4515,7 @@
           var tplExp = parseInt('{{ .expire }}', 10);
           if (!isNaN(tplExp) && tplExp > 0) expiryTs = tplExp;
         }
-        if (expiryTs > 0) window._subExpiry = expiryTs;
+        if (expiryTs > 0) subExpiryTs = expiryTs;
 
         var now = Math.floor(Date.now() / 1000);
         if (!expiryTs) {
@@ -4408,9 +4730,28 @@
         var inp = document.getElementById('serverSearchInput');
         if (inp) inp.placeholder = t.search_servers_placeholder;
 
+        var modalCopy = document.querySelector('#qrModal .modal-copy-text');
+        if (modalCopy) modalCopy.textContent = t.copy_link;
+        var modalClose = document.querySelector('#qrModal .modal-close-text');
+        if (modalClose) modalClose.textContent = t.close;
+        document.querySelectorAll('.connect-rec-badge, .os-rec-badge').forEach(function(el) {
+          el.textContent = t.recommended_badge;
+        });
+        var annClose = document.getElementById('announceCloseBtn');
+        if (annClose) {
+          annClose.setAttribute('aria-label', t.announce_close);
+          annClose.setAttribute('title', t.announce_close);
+        }
+        var shareBtn = document.getElementById('shareSubBtn');
+        if (shareBtn) {
+          shareBtn.setAttribute('aria-label', t.share_sub);
+          shareBtn.setAttribute('title', t.share_sub);
+        }
+
         updateDaysAndProgress();
-        if (window._serverFiltersReady) { buildServerFilterChips(); applyServerFilter(); }
-        if (typeof window._updateGamingDnsI18n === 'function') window._updateGamingDnsI18n(currentLang);
+        refreshAnnounceCard();
+        if (serverFiltersReady) { buildServerFilterChips(); applyServerFilter(); }
+        updateGamingDnsI18n(currentLang);
       }
 
       var langToggle = document.getElementById('langToggle');
@@ -4464,8 +4805,11 @@
         ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
+        ta.style.userSelect = 'text';
+        ta.style.webkitUserSelect = 'text';
         document.body.appendChild(ta);
         ta.select();
+        try { ta.setSelectionRange(0, text.length); } catch (e) {}
         var ok = false;
         try { ok = document.execCommand('copy'); } catch (e) {}
         ta.remove();
@@ -4501,14 +4845,10 @@
             if (mount.firstChild) { container.replaceChildren.apply(container, Array.from(mount.childNodes)); return; }
           }
         } catch (e) {}
-        var img = new Image();
-        img.alt = 'QR Code'; img.width = size; img.height = size;
-        img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=' + size + 'x' + size + '&data=' + encodeURIComponent(url) + '&margin=8';
-        img.onerror = function() {
-          var sp = document.createElement('span'); sp.className = 'qr-placeholder'; sp.textContent = translations[currentLang].qr_unavailable;
-          container.replaceChildren(sp);
-        };
-        container.appendChild(img);
+        var sp = document.createElement('span');
+        sp.className = 'qr-placeholder';
+        sp.textContent = translations[currentLang].qr_unavailable;
+        container.replaceChildren(sp);
       }
 
       var qrEl = document.getElementById('qrcode');
@@ -4571,7 +4911,13 @@
       };
 
       var subUrlBox = document.getElementById('subLinkDisplay');
-      if (subUrlBox) subUrlBox.addEventListener('click', window.copySubscriptionLink);
+      if (subUrlBox) {
+        subUrlBox.addEventListener('click', function() {
+          var sel = window.getSelection ? String(window.getSelection()).trim() : '';
+          if (sel.length > 0) return;
+          window.copySubscriptionLink();
+        });
+      }
 
       var linksBox = document.getElementById('linksContainer');
       if (linksBox) {
@@ -4697,7 +5043,7 @@
 
       setupProtocols();
       initServerFilters();
-      window._serverFiltersReady = true;
+      serverFiltersReady = true;
       highlightUserOS();
       applyLanguage(currentLang);
 
@@ -5030,7 +5376,7 @@
               const meta = document.createElement('div');
               meta.className = 'dns-reg-meta';
               const ipSpan = document.createElement('span');
-              ipSpan.className = 'dns-ip-mono dns-selectable';
+              ipSpan.className = 'dns-ip-mono select-text';
               ipSpan.textContent = entry.ip;
               meta.appendChild(ipSpan);
               const modeTag = document.createElement('span');
@@ -5111,7 +5457,7 @@
         }
       }
 
-      window._updateGamingDnsI18n = function(lang) {
+      updateGamingDnsI18n = function(lang) {
         const t = translations[lang] || translations.fa;
         const map = {
           lblDnsCardTitle: t.dns_card_title,
@@ -5200,6 +5546,13 @@
           gamingDnsState.dohUrlPrimary = data.doh_url_primary || '';
           gamingDnsState.dohUrlSecondary = data.doh_url_secondary || '';
           gamingDnsState.dohIpLock = data.doh_ip_lock !== false;
+          if (typeof data.announce_en === 'string') {
+            var liveAnnEn = decodeAnnounceValue(data.announce_en);
+            if (liveAnnEn !== subAnnounceState.en) {
+              subAnnounceState.en = liveAnnEn;
+              refreshAnnounceCard();
+            }
+          }
           if (!gamingDnsState.detectedIp && gamingDnsState.ipv6Client && forceRefresh) {
             setDnsModalFeedback('error', currentLang === 'fa' ? 'اتصال شما با IPv6 است؛ از اینترنت IPv4 استفاده کنید.' : 'Your connection uses IPv6; please switch to IPv4.');
           }
@@ -5506,7 +5859,7 @@
         closeModal('gamingDnsModal');
       };
 
-      window._updateGamingDnsI18n(currentLang);
+      updateGamingDnsI18n(currentLang);
       if (GAMING_DNS_CONFIG.enabled) {
         setTimeout(function() { loadGamingDnsStatus(false); }, 400);
       }

@@ -1161,12 +1161,14 @@ PYEOF
   python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
     --mode disable-html \
     --input "${repo_dir}/index.html" \
+    --announce-en-file /etc/gaming-dns-foreign/announce_en.txt \
     --output "${BACKUP_DIR}/velora_index.nodns.html"
   python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
     --mode enable-html \
     --input "${repo_dir}/index.html" \
     --api-port "${api_port_html}" \
     --api-base-url "${api_base_url_html}" \
+    --announce-en-file /etc/gaming-dns-foreign/announce_en.txt \
     --output "${VELORA_HTML}"
   chmod 0644 "${VELORA_HTML}"
   local html_ver
@@ -1187,9 +1189,11 @@ PYEOF
   install -d -m 0755 /opt/gaming-dns-foreign /etc/gaming-dns-foreign
   install -m 0755 "${repo_dir}/backend/foreign-api/foreign_dns_api.py" /opt/gaming-dns-foreign/foreign_dns_api.py
   install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-foreign/render_dns_configs.py
+  install -m 0755 "${repo_dir}/backend/shared/set_announce_en.py" /opt/gaming-dns-foreign/set_announce_en.py
   install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
   install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-foreign/gaming_domains.txt
   install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
+  ln -sf /opt/gaming-dns-foreign/set_announce_en.py /usr/local/bin/gaming-dns-announce
 
   local trust_proxy_headers="false"
   local cors_allow_origin=""
@@ -1740,6 +1744,7 @@ enable_service() {
       --input "${repo_dir}/index.html" \
       --api-port "${api_port_html}" \
       --api-base-url "${api_base_url_html}" \
+      --announce-en-file /etc/gaming-dns-foreign/announce_en.txt \
       --output "${VELORA_HTML}"
     chmod 0644 "${VELORA_HTML}"
     local html_ver
@@ -2009,21 +2014,25 @@ EOF
     [[ -f "${VELORA_HTML}" ]] && cp -a "${VELORA_HTML}" "${bak_dir}/velora_index.html"
     install -m 0755 "${repo_dir}/backend/foreign-api/foreign_dns_api.py" /opt/gaming-dns-foreign/foreign_dns_api.py
     install -m 0755 "${repo_dir}/backend/shared/render_dns_configs.py" /opt/gaming-dns-foreign/render_dns_configs.py
+    install -m 0755 "${repo_dir}/backend/shared/set_announce_en.py" /opt/gaming-dns-foreign/set_announce_en.py
     install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
     install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-foreign/gaming_domains.txt
     install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
+    ln -sf /opt/gaming-dns-foreign/set_announce_en.py /usr/local/bin/gaming-dns-announce
 
     mkdir -p "${VELORA_DIR}" "${BACKUP_DIR}"
     if ! (
       python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
         --mode disable-html \
         --input "${repo_dir}/index.html" \
+        --announce-en-file /etc/gaming-dns-foreign/announce_en.txt \
         --output "${BACKUP_DIR}/velora_index.nodns.html" &&
       python3 "${repo_dir}/backend/shared/render_dns_configs.py" \
         --mode enable-html \
         --input "${repo_dir}/index.html" \
         --api-port "${api_port_html}" \
         --api-base-url "${api_base_url_html}" \
+        --announce-en-file /etc/gaming-dns-foreign/announce_en.txt \
         --output "${VELORA_HTML}"
     ); then
       [[ -f "${bak_dir}/velora_index.html" ]] && cp -a "${bak_dir}/velora_index.html" "${VELORA_HTML}"
@@ -2170,7 +2179,7 @@ uninstall_service() {
       echo "  ${C_GREEN}[+]${C_RESET} Removed GamingDns index.html (3X-UI reverted to its default subscription page)."
     fi
 
-    rm -rf /opt/gaming-dns-foreign /etc/gaming-dns-foreign /etc/nginx/snippets/gaming-dns-api.conf
+    rm -rf /opt/gaming-dns-foreign /etc/gaming-dns-foreign /etc/nginx/snippets/gaming-dns-api.conf /usr/local/bin/gaming-dns-announce
     if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
       systemctl reload nginx 2>/dev/null || true
     fi
@@ -2477,6 +2486,30 @@ show_logs() {
   fi
 }
 
+manage_announce_en() {
+  local repo_dir="$1"
+  local tool="/opt/gaming-dns-foreign/set_announce_en.py"
+  if [[ ! -f "${tool}" ]]; then
+    if [[ -f "${repo_dir}/backend/shared/set_announce_en.py" ]]; then
+      tool="${repo_dir}/backend/shared/set_announce_en.py"
+    else
+      die_code "E_ANNOUNCE_TOOL" "set_announce_en.py not found. Run setup on the Foreign 3X-UI server first."
+    fi
+  fi
+  if [[ ! -f /etc/gaming-dns-foreign/config.env ]]; then
+    echo "${C_YELLOW}[!]${C_RESET} Foreign 3X-UI config not found on this server (/etc/gaming-dns-foreign/config.env)."
+    echo "    Run this on the Foreign 3X-UI server where the subscription page is hosted."
+    return 1
+  fi
+  python3 "${tool}" \
+    --file /etc/gaming-dns-foreign/announce_en.txt \
+    --config-env /etc/gaming-dns-foreign/config.env \
+    --template /opt/gaming-dns-foreign/index.html.template \
+    --renderer /opt/gaming-dns-foreign/render_dns_configs.py \
+    --output "${VELORA_HTML}" \
+    --nodns-output "${BACKUP_DIR}/velora_index.nodns.html"
+}
+
 main() {
   require_root
   local old_self_sha="" new_self_sha=""
@@ -2506,6 +2539,7 @@ main() {
       --version|-v)         echo "GamingDns v$(read_repo_version "${repo_dir}") [$(read_repo_rev "${repo_dir}")]"; exit 0 ;;
       --disable)            action="disable"; shift ;;
       --enable)             action="enable"; shift ;;
+      --announce-en)        action="announce_en"; shift ;;
       --uninstall)          action="uninstall"; shift ;;
       --both)               both=1; shift ;;
       --status)             action="status"; shift ;;
@@ -2526,6 +2560,7 @@ Usage: sudo bash install.sh [option]
   --logs                        View redacted setup log & recent service journal entries
   --disable                     Pause service temporarily (keep config & hide DNS card)
   --enable                      Resume service & re-show DNS card
+  --announce-en                 Set/clear the English announcement shown in LTR mode
   --uninstall [--both]          Complete uninstall & auto-restore/remove sub template
 EOF
         exit 0
@@ -2550,7 +2585,8 @@ EOF
     echo "    ${C_MAGENTA}3)${C_RESET} Update to Latest Version${upd_tag}     ${C_DIM}(GitHub In-Place + Auto Health Check)${C_RESET}"
     echo "    ${C_CYAN}4)${C_RESET} Test, Status & Logs          ${C_DIM}(Connection, Ping, Games, VPN Check & Logs)${C_RESET}"
     echo "    ${C_YELLOW}5)${C_RESET} Pause / Resume Service       ${C_DIM}(Temporarily Stop or Restart Service)${C_RESET}"
-    echo "    ${C_RED}6)${C_RESET} Complete Uninstall           ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
+    echo "    ${C_CYAN}6)${C_RESET} English Announcement         ${C_DIM}(Set/Edit EN Notice for LTR Sub Page)${C_RESET}"
+    echo "    ${C_RED}7)${C_RESET} Complete Uninstall           ${C_DIM}(Wipe Everything & Restore Sub Panel)${C_RESET}"
     echo ""
     echo "    ${C_DIM}0) Exit${C_RESET}"
     echo "  ${C_DIM}────────────────────────────────────────────────────────────────${C_RESET}"
@@ -2561,7 +2597,8 @@ EOF
       3) action="update" ;;
       4) action="diag_menu" ;;
       5) action="toggle_menu" ;;
-      6) action="uninstall" ;;
+      6) action="announce_en" ;;
+      7) action="uninstall" ;;
       0) exit 0 ;;
       *) echo "${C_RED}Invalid option!${C_RESET}"; exit 1 ;;
     esac
@@ -2576,6 +2613,7 @@ EOF
     update)         update_service "${repo_dir}" ;;
     diag_menu)      diagnostics_menu "${repo_dir}" ;;
     toggle_menu)    toggle_service_menu "${repo_dir}" ;;
+    announce_en)    manage_announce_en "${repo_dir}" ;;
     test)           run_3server_test "${repo_dir}" ;;
     status)         show_status "${repo_dir}" ;;
     logs)           show_logs "${repo_dir}" ;;

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import ipaddress
 import re
 import subprocess
@@ -616,8 +617,30 @@ def render_nginx_stream_conf(
     return "\n".join(lines)
 
 
-def transform_sub_html(html_text: str, enable: bool, api_port: str = "", api_base_url: str = "") -> str:
-    """Safely toggle Gaming DNS visibility/port/base URL in index.html preserving all Go tags."""
+_ANNOUNCE_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_ANNOUNCE_EN_SLOT_RE = re.compile(
+    r'(<div\s+id="announceEnRawSource"\s+style="display:none !important;"\s+aria-hidden="true">)(.*?)(</div>)',
+    re.DOTALL,
+)
+
+
+def _escape_announce_for_html(text: str, max_len: int = 2000) -> str:
+    cleaned = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = _ANNOUNCE_CTRL_RE.sub("", cleaned).strip()[:max_len]
+    if not cleaned:
+        return ""
+    escaped = html.escape(cleaned, quote=True)
+    return escaped.replace("{{", "&#123;&#123;").replace("}}", "&#125;&#125;")
+
+
+def transform_sub_html(
+    html_text: str,
+    enable: bool,
+    api_port: str = "",
+    api_base_url: str = "",
+    announce_en: str = "",
+) -> str:
+    """Safely toggle Gaming DNS visibility/port/base URL and optional EN notice in index.html preserving all Go tags."""
     clean_base = api_base_url.strip().rstrip("/")
     if clean_base and not API_BASE_URL_RE.fullmatch(clean_base):
         raise ValueError(f"Invalid api_base_url: {api_base_url!r}")
@@ -665,6 +688,13 @@ def transform_sub_html(html_text: str, enable: bool, api_port: str = "", api_bas
                 1,
             )
 
+    safe_announce_en = _escape_announce_for_html(announce_en)
+    out = _ANNOUNCE_EN_SLOT_RE.sub(
+        lambda m: f"{m.group(1)}{safe_announce_en}{m.group(3)}",
+        out,
+        count=1,
+    )
+
     after_tags = sorted(set(GO_TAG_RE.findall(out)))
     after_stray = GO_TAG_RE.sub("", out)
     if before_tags != after_tags or "{{" in after_stray or "}}" in after_stray:
@@ -697,6 +727,7 @@ def main() -> int:
     parser.add_argument("--input", default="")
     parser.add_argument("--api-port", default="")
     parser.add_argument("--api-base-url", default="")
+    parser.add_argument("--announce-en-file", default="")
     parser.add_argument("--foreign-api-upstream", default="")
     parser.add_argument("--edge-key", default="")
     parser.add_argument("--output", required=True)
@@ -743,14 +774,25 @@ def main() -> int:
         content = render_nginx_stream_conf(map_file=args.map_file, usage_log=args.usage_log)
     elif args.mode == "disable-html":
         src = Path(args.input).read_text(encoding="utf-8")
-        content = transform_sub_html(src, enable=False)
+        ann_en = ""
+        if args.announce_en_file:
+            ap = Path(args.announce_en_file)
+            if ap.is_file():
+                ann_en = ap.read_text(encoding="utf-8", errors="replace")
+        content = transform_sub_html(src, enable=False, announce_en=ann_en)
     else:  # enable-html
         src = Path(args.input).read_text(encoding="utf-8")
+        ann_en = ""
+        if args.announce_en_file:
+            ap = Path(args.announce_en_file)
+            if ap.is_file():
+                ann_en = ap.read_text(encoding="utf-8", errors="replace")
         content = transform_sub_html(
             src,
             enable=True,
             api_port=args.api_port.strip(),
             api_base_url=args.api_base_url.strip(),
+            announce_en=ann_en,
         )
 
     out_path.write_text(content, encoding="utf-8", newline="\n")

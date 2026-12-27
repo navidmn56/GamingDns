@@ -231,6 +231,7 @@ class ForeignConfig:
     trusted_proxy_ips: frozenset[str] = frozenset({"127.0.0.1", "::1"})
     trust_cloudflare_headers: bool = False
     allow_insecure_iran_tls: bool = False
+    announce_en_file: str = "/etc/gaming-dns-foreign/announce_en.txt"
 
     @classmethod
     def load(cls, config_file: str | None = None) -> "ForeignConfig":
@@ -304,7 +305,24 @@ class ForeignConfig:
             trusted_proxy_ips=frozenset(trusted_proxies),
             trust_cloudflare_headers=trust_cf,
             allow_insecure_iran_tls=allow_insecure_tls,
+            announce_en_file=get("ANNOUNCE_EN_FILE", "/etc/gaming-dns-foreign/announce_en.txt").strip()
+            or "/etc/gaming-dns-foreign/announce_en.txt",
         )
+
+
+def read_announce_en_file(path: str, max_len: int = 2000) -> str:
+    if not path:
+        return ""
+    p = Path(path)
+    if not p.is_file():
+        return ""
+    try:
+        raw = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    cleaned = raw.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", cleaned).strip()
+    return cleaned[:max_len]
 
 
 def validate_sub_id(sub_id: Any) -> str:
@@ -817,6 +835,9 @@ class ForeignHTTPServer(ThreadingHTTPServer):
         with self._dynamic_vpn_lock:
             return ip in self._dynamic_vpn_ips
 
+    def get_announce_en(self) -> str:
+        return read_announce_en_file(self.cfg.announce_en_file)
+
 
 class ForeignAPIHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -1210,6 +1231,7 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "doh_url_primary": doh_url_primary,
                     "doh_url_secondary": doh_url_secondary,
                     "doh_ip_lock": doh_ip_lock,
+                    "announce_en": self.server.get_announce_en(),
                 },
             )
             return
