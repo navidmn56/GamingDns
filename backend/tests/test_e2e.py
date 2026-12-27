@@ -1289,7 +1289,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 2, 0), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 2, 2), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1304,6 +1304,8 @@ def run_tests() -> None:
             assert "steamcontent.com" in direct_doms
 
             stream_conf2 = render_dns_configs.render_nginx_stream_conf()
+            assert "map_hash_max_size 4096;" in stream_conf2, stream_conf2
+            assert "map_hash_bucket_size 128;" in stream_conf2, stream_conf2
             assert "resolver 1.1.1.1 8.8.8.8 9.9.9.9 valid=60s ipv6=off;" in stream_conf2, stream_conf2
             assert "resolver_timeout 3s;" in stream_conf2, stream_conf2
             assert 'default "";' in stream_conf2, stream_conf2
@@ -1313,6 +1315,65 @@ def run_tests() -> None:
             assert not (redir_set & render_dns_configs.FORBIDDEN_SHARED_CDN_ROOTS)
             for corp in ("nvidia.com", "amd.com", "intel.com", "oracle.com", "adobe.com"):
                 assert corp not in redir_set, f"REALITY-conflicting root still in redirected list: {corp}"
+            for forbidden_root in (
+                "google.com",
+                "accounts.google.com",
+                "googleapis.com",
+                "clients6.google.com",
+                "cloudflare.com",
+                "workers.dev",
+                "pages.dev",
+                "trycloudflare.com",
+                "azureedge.net",
+                "azurefd.net",
+                "livekit.cloud",
+                "github.com",
+                "githubusercontent.com",
+                "microsoft.com",
+                "hf.space",
+                "replit.dev",
+            ):
+                assert forbidden_root not in redir_set, f"Broad/shared root must NOT be redirected: {forbidden_root}"
+            for must_ai in (
+                "openai.com",
+                "chatgpt.com",
+                "oaiusercontent.com",
+                "oaistatic.com",
+                "chatgpt.livekit.cloud",
+                "anthropic.com",
+                "claude.ai",
+                "claude.com",
+                "claudeusercontent.com",
+                "claudemcpclient.com",
+                "gemini.google.com",
+                "aistudio.google.com",
+                "generativelanguage.googleapis.com",
+                "antigravity.google",
+                "daily-cloudcode-pa.googleapis.com",
+                "alkalimakersuite-pa.clients6.google.com",
+                "deepseek.com",
+                "ai.cloudflare.com",
+                "gateway.ai.cloudflare.com",
+                "dash.cloudflare.com",
+                "api.cloudflare.com",
+                "challenges.cloudflare.com",
+                "cursor.sh",
+                "cursor.com",
+                "windsurf.com",
+                "githubcopilot.com",
+                "copilot-proxy.githubusercontent.com",
+                "perplexity.ai",
+                "x.ai",
+                "grok.com",
+                "huggingface.co",
+            ):
+                assert must_ai in redir_set, f"Missing expected AI domain: {must_ai}"
+            nginx_map_txt = render_dns_configs.render_nginx_map(redir_doms, direct_doms)
+            assert ".ai.cloudflare.com $ssl_preread_server_name;" in nginx_map_txt
+            assert "\n.cloudflare.com " not in nginx_map_txt
+            assert "\n.googleapis.com " not in nginx_map_txt
+            assert 'local-zone: "gemini.google.com." redirect' in ub_conf
+            assert 'local-zone: "google.com." redirect' not in ub_conf
             for new_g in ("geforce.com", "gfe.nvidia.com", "kurogames.com", "bethesda.net", "nexon.com", "nintendo.com"):
                 assert new_g in redir_set, f"Missing expected gaming domain: {new_g}"
             for dl_cdn in ("download.nvidia.com", "download.epicgames.com", "download.battle.net", "dl.ubisoft.com"):

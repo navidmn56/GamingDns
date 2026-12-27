@@ -1,11 +1,15 @@
 # ==============================================================================
-# Curated Gaming & Anti-Sanction Domains (Foreign Geo-Blocked 403 Only)
-# - Standard lines: Redirected via Unbound to SNI Proxy + whitelisted in Nginx
+# Curated Gaming, AI & Anti-Sanction Domains (Foreign Geo-Blocked 403 Only)
+# - Standard lines: Redirected via Unbound (DNS :53 + DoH) to SNI Proxy +
+#   whitelisted in Nginx stream :443
 # - @direct lines: Resolved directly to real CDN IPs (never routed via proxy)
 #   so heavy game downloads & normal web browsing use the user's own Iran IP.
-# - NEVER include shared CDN roots (cloudflare.com, fastly.net, akamaized.net,
-#   cloudfront.net, amazonaws.com, etc.) or domestic/GFW-censored social/video
-#   sites (anti-DPI / anti-open-relay safety).
+# - NEVER include shared CDN/PaaS roots (cloudflare.com, workers.dev, pages.dev,
+#   trycloudflare.com, fastly.net, akamaized.net, cloudfront.net, amazonaws.com,
+#   azureedge.net, azurefd.net, googleapis.com, googleusercontent.com, hf.space,
+#   replit.dev, livekit.cloud, etc.), global roots (google.com, github.com,
+#   microsoft.com), or domestic/GFW-censored social/video sites (anti-DPI /
+#   anti-open-relay safety). Only exact AI/login/agent subdomains are allowed.
 # ==============================================================================
 
 # --- Direct Bypass for Heavy Unsanctioned Download CDNs ---
@@ -294,3 +298,174 @@ hashicorp.com
 atlassian.com
 figma.com
 notion.so
+
+# --- AI Services: OpenAI / ChatGPT / Codex / Sora / Auth / Voice ---
+openai.com
+openai.org
+chatgpt.com
+chat.com
+sora.com
+oaistatic.com
+oaiusercontent.com
+oaistatsig.com
+openaiapi-site.azureedge.net
+openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net
+chatgpt.livekit.cloud
+featuregates.org
+statsigapi.net
+prodregistryv2.org
+
+# --- AI Services: Anthropic / Claude / Claude Code / MCP / Auth ---
+anthropic.com
+claude.ai
+claude.com
+claudeusercontent.com
+claudemcpclient.com
+workos.com
+
+# --- AI Services: Google Gemini / AI Studio / Code Assist / Antigravity ---
+# Note: Only exact AI hostnames are listed; google.com, accounts.google.com,
+# googleapis.com, and clients6.google.com roots are intentionally excluded.
+gemini.google
+gemini.google.com
+bard.google.com
+aistudio.google.com
+makersuite.google.com
+notebooklm.google
+notebooklm.google.com
+notebook.google
+ai.google.dev
+ai.google
+deepmind.google
+deepmind.com
+generativeai.google
+antigravity.google
+jules.google
+jules.google.com
+labs.google
+labs.google.com
+flow.google
+whisk.google
+idx.dev
+firebase.studio
+studio.firebase.google.com
+generativelanguage.googleapis.com
+aiplatform.googleapis.com
+aiplatform.us.rep.googleapis.com
+us-central1-aiplatform.googleapis.com
+us-east4-aiplatform.googleapis.com
+europe-west1-aiplatform.googleapis.com
+europe-west4-aiplatform.googleapis.com
+cloudaicompanion.googleapis.com
+cloudcode-pa.googleapis.com
+daily-cloudcode-pa.googleapis.com
+businessaicode.googleapis.com
+businessaicode.us.rep.googleapis.com
+businessaicode.eu.rep.googleapis.com
+businessaicode.mtls.googleapis.com
+proactivebackend-pa.googleapis.com
+robinfrontend-pa.googleapis.com
+aisandbox-pa.googleapis.com
+alkalimakersuite-pa.clients6.google.com
+webchannel-alkalimakersuite-pa.clients6.google.com
+
+# --- AI Services: DeepSeek ---
+deepseek.com
+deepseek.ai
+
+# --- Cloudflare First-Party AI / Dashboard / API / Turnstile (Exact Only) ---
+# Note: cloudflare.com root, workers.dev, pages.dev, and trycloudflare.com
+# are strictly forbidden (anti-open-relay Rule #1).
+ai.cloudflare.com
+gateway.ai.cloudflare.com
+dash.cloudflare.com
+one.dash.cloudflare.com
+api.cloudflare.com
+developers.cloudflare.com
+challenges.cloudflare.com
+cloudflareaccess.com
+
+# --- AI Coding Agents, IDEs & App Builders ---
+cursor.com
+cursor.sh
+cursorapi.com
+cursor-cdn.com
+cursorvm.com
+windsurf.com
+codeium.com
+codeiumdata.com
+exafunction.com
+githubcopilot.com
+copilot-proxy.githubusercontent.com
+copilot-telemetry.githubusercontent.com
+copilot.microsoft.com
+tabnine.com
+augmentcode.com
+sourcegraph.com
+cody.dev
+continue.dev
+cline.bot
+roocode.com
+v0.dev
+v0.app
+bolt.new
+stackblitz.com
+lovable.dev
+replit.com
+manus.im
+
+# --- Other Popular Sanctioned AI Platforms, APIs & Generative Media ---
+perplexity.ai
+pplx.ai
+x.ai
+grok.com
+mistral.ai
+cohere.com
+cohere.ai
+groq.com
+openrouter.ai
+together.ai
+together.xyz
+fireworks.ai
+replicate.com
+replicate.delivery
+cerebras.ai
+sambanova.ai
+hyperbolic.xyz
+huggingface.co
+hf.co
+midjourney.com
+leonardo.ai
+elevenlabs.io
+runwayml.com
+suno.com
+suno.ai
+udio.com
+lumalabs.ai
+ideogram.ai
+krea.ai
+pika.art
+blackforestlabs.ai
+bfl.ai
+recraft.ai
+heygen.com
+synthesia.io
+gamma.app
+poe.com
+character.ai
+c.ai
+meta.ai
+deepl.com
+grammarly.com
+jasper.ai
+copy.ai
+writesonic.com
+langchain.com
+langsmith.com
+langfuse.com
+wandb.ai
+modal.com
+ollama.com
+civitai.com
+minimax.io
+hailuoai.video
