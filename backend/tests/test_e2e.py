@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 5, 0), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 6, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1532,8 +1532,13 @@ def run_tests() -> None:
                 "user-select: none;",
                 "user-select: text;",
                 ".select-text",
-                "data:image/webp;base64,",
                 "data:font/woff2;base64,",
+                "robot-mascot",
+                "mascot-arm-wave",
+                "splash-particles",
+                'id="brandEnRawSource"',
+                'viewBox="0 0 1440 76"',
+                "grid-template-columns: minmax(0, 1fr);",
                 'id="loadingSplash"',
                 "splash-card",
                 "backdrop-filter:",
@@ -1547,12 +1552,13 @@ def run_tests() -> None:
                 "@media (max-width: 380px)",
                 "env(safe-area-inset-bottom",
             ):
-                assert craft_tok in html_final, f"Missing v0.5.0 UI/motion/offline/security token: {craft_tok}"
+                assert craft_tok in html_final, f"Missing v0.6.0 UI/motion/offline/security token: {craft_tok}"
             for cdn_tok in (
                 "https://fonts.googleapis.com",
                 "https://fonts.gstatic.com",
                 "https://cdnjs.cloudflare.com",
                 'class="santa-hat"',
+                "data:image/webp;base64,",
             ):
                 assert cdn_tok not in html_final, f"Removed external CDN/legacy token still present: {cdn_tok}"
             assert "@media (min-width: 769px)" in html_final and "right: 16px;" in html_final
@@ -1603,6 +1609,45 @@ def run_tests() -> None:
                 text=True,
             )
             assert ann_file.read_text(encoding="utf-8") == ""
+
+            # 15c. English brand name admin CLI, Go-template-safe escaping & live API field
+            brand_file = tmp / "brand_en.txt"
+            brand_cli = REPO_ROOT / "backend" / "shared" / "set_brand_en.py"
+            subprocess.run(
+                [sys.executable, str(brand_cli), "--file", str(brand_file), "--no-redeploy", "--set", "VeloraSub  <EN>\n{{ .sId }}"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            brand_out = subprocess.run(
+                [sys.executable, str(brand_cli), "--file", str(brand_file), "--show"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            assert brand_out == "VeloraSub <EN> {{ .sId }}", brand_out
+            transformed_brand = render_dns_configs.transform_sub_html(
+                html_final,
+                enable=True,
+                api_port="",
+                api_base_url="https://dns.example.net",
+                brand_en=brand_out,
+            )
+            assert "VeloraSub &lt;EN&gt; &#123;&#123; .sId &#125;&#125;" in transformed_brand
+            old_cfg_br = foreign_srv.cfg
+            foreign_srv.cfg = foreign_dns_api.ForeignConfig(**{**old_cfg_br.__dict__, "brand_en_file": str(brand_file)})
+            try:
+                st_bcode, st_br = http_json("GET", f"{foreign_url}/api/dns/status?sub_id=sub-active-1")
+                assert st_bcode == 200 and st_br.get("brand_en") == brand_out, (st_bcode, st_br)
+            finally:
+                foreign_srv.cfg = old_cfg_br
+            subprocess.run(
+                [sys.executable, str(brand_cli), "--file", str(brand_file), "--no-redeploy", "--clear"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            assert brand_file.read_text(encoding="utf-8") == ""
 
             # Privacy log redaction checks
             import inspect as _inspect

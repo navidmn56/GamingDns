@@ -232,6 +232,7 @@ class ForeignConfig:
     trust_cloudflare_headers: bool = False
     allow_insecure_iran_tls: bool = False
     announce_en_file: str = "/etc/gaming-dns-foreign/announce_en.txt"
+    brand_en_file: str = "/etc/gaming-dns-foreign/brand_en.txt"
 
     @classmethod
     def load(cls, config_file: str | None = None) -> "ForeignConfig":
@@ -307,7 +308,23 @@ class ForeignConfig:
             allow_insecure_iran_tls=allow_insecure_tls,
             announce_en_file=get("ANNOUNCE_EN_FILE", "/etc/gaming-dns-foreign/announce_en.txt").strip()
             or "/etc/gaming-dns-foreign/announce_en.txt",
+            brand_en_file=get("BRAND_EN_FILE", "/etc/gaming-dns-foreign/brand_en.txt").strip()
+            or "/etc/gaming-dns-foreign/brand_en.txt",
         )
+
+
+def read_brand_en_file(path: str, max_len: int = 80) -> str:
+    if not path:
+        return ""
+    p = Path(path)
+    if not p.is_file():
+        return ""
+    try:
+        raw = p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    cleaned = " ".join(re.sub(r"[\x00-\x1f\x7f]", "", raw.replace("\r", " ").replace("\n", " ")).split())
+    return cleaned[:max_len]
 
 
 def read_announce_en_file(path: str, max_len: int = 2000) -> str:
@@ -838,6 +855,9 @@ class ForeignHTTPServer(ThreadingHTTPServer):
     def get_announce_en(self) -> str:
         return read_announce_en_file(self.cfg.announce_en_file)
 
+    def get_brand_en(self) -> str:
+        return read_brand_en_file(self.cfg.brand_en_file)
+
 
 class ForeignAPIHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -1232,6 +1252,7 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "doh_url_secondary": doh_url_secondary,
                     "doh_ip_lock": doh_ip_lock,
                     "announce_en": self.server.get_announce_en(),
+                    "brand_en": self.server.get_brand_en(),
                 },
             )
             return

@@ -622,11 +622,24 @@ _ANNOUNCE_EN_SLOT_RE = re.compile(
     r'(<div\s+id="announceEnRawSource"\s+style="display:none !important;"\s+aria-hidden="true">)(.*?)(</div>)',
     re.DOTALL,
 )
+_BRAND_EN_SLOT_RE = re.compile(
+    r'(<span\s+id="brandEnRawSource"\s+style="display:none !important;"\s+aria-hidden="true">)(.*?)(</span>)',
+    re.DOTALL,
+)
 
 
 def _escape_announce_for_html(text: str, max_len: int = 2000) -> str:
     cleaned = (text or "").replace("\r\n", "\n").replace("\r", "\n")
     cleaned = _ANNOUNCE_CTRL_RE.sub("", cleaned).strip()[:max_len]
+    if not cleaned:
+        return ""
+    escaped = html.escape(cleaned, quote=True)
+    return escaped.replace("{{", "&#123;&#123;").replace("}}", "&#125;&#125;")
+
+
+def _escape_brand_for_html(text: str, max_len: int = 80) -> str:
+    cleaned = " ".join(re.sub(r"[\x00-\x1f\x7f]", "", (text or "").replace("\r", " ").replace("\n", " ")).split())
+    cleaned = cleaned[:max_len]
     if not cleaned:
         return ""
     escaped = html.escape(cleaned, quote=True)
@@ -639,6 +652,7 @@ def transform_sub_html(
     api_port: str = "",
     api_base_url: str = "",
     announce_en: str = "",
+    brand_en: str = "",
 ) -> str:
     """Safely toggle Gaming DNS visibility/port/base URL and optional EN notice in index.html preserving all Go tags."""
     clean_base = api_base_url.strip().rstrip("/")
@@ -694,6 +708,12 @@ def transform_sub_html(
         out,
         count=1,
     )
+    safe_brand_en = _escape_brand_for_html(brand_en)
+    out = _BRAND_EN_SLOT_RE.sub(
+        lambda m: f"{m.group(1)}{safe_brand_en}{m.group(3)}",
+        out,
+        count=1,
+    )
 
     after_tags = sorted(set(GO_TAG_RE.findall(out)))
     after_stray = GO_TAG_RE.sub("", out)
@@ -728,6 +748,7 @@ def main() -> int:
     parser.add_argument("--api-port", default="")
     parser.add_argument("--api-base-url", default="")
     parser.add_argument("--announce-en-file", default="")
+    parser.add_argument("--brand-en-file", default="")
     parser.add_argument("--foreign-api-upstream", default="")
     parser.add_argument("--edge-key", default="")
     parser.add_argument("--output", required=True)
@@ -779,7 +800,12 @@ def main() -> int:
             ap = Path(args.announce_en_file)
             if ap.is_file():
                 ann_en = ap.read_text(encoding="utf-8", errors="replace")
-        content = transform_sub_html(src, enable=False, announce_en=ann_en)
+        br_en = ""
+        if args.brand_en_file:
+            bp = Path(args.brand_en_file)
+            if bp.is_file():
+                br_en = bp.read_text(encoding="utf-8", errors="replace")
+        content = transform_sub_html(src, enable=False, announce_en=ann_en, brand_en=br_en)
     else:  # enable-html
         src = Path(args.input).read_text(encoding="utf-8")
         ann_en = ""
@@ -787,12 +813,18 @@ def main() -> int:
             ap = Path(args.announce_en_file)
             if ap.is_file():
                 ann_en = ap.read_text(encoding="utf-8", errors="replace")
+        br_en = ""
+        if args.brand_en_file:
+            bp = Path(args.brand_en_file)
+            if bp.is_file():
+                br_en = bp.read_text(encoding="utf-8", errors="replace")
         content = transform_sub_html(
             src,
             enable=True,
             api_port=args.api_port.strip(),
             api_base_url=args.api_base_url.strip(),
             announce_en=ann_en,
+            brand_en=br_en,
         )
 
     out_path.write_text(content, encoding="utf-8", newline="\n")

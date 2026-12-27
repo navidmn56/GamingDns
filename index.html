@@ -24,7 +24,7 @@
         r.setAttribute('data-theme', savedTheme === 'light' ? 'light' : 'dark');
         r.setAttribute('data-christmas', savedXmas === 'off' ? 'off' : 'on');
         if (lang === 'en') r.classList.add('i18n-pending');
-        setTimeout(function() { r.classList.remove('i18n-pending'); }, 1500);
+        setTimeout(function() { r.classList.remove('i18n-pending'); }, 350);
       } catch (e) {}
     })();
   </script>
@@ -58,7 +58,6 @@
 
     :root {
       color-scheme: light;
-      --brand-avatar: url("data:image/webp;base64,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");
       --bg-canvas: #eef1f6;
       --bg-surface: rgba(255, 255, 255, 0.72);
       --bg-surface-solid: #ffffff;
@@ -76,6 +75,8 @@
       --text-muted: #767a84;
       --accent: #ea580c;
       --accent-hover: #c2410c;
+      --mascot-orange: #ea580c;
+      --mascot-cutout: #171921;
       --accent-soft: rgba(234, 88, 12, 0.10);
       --accent-border: rgba(234, 88, 12, 0.28);
       --ok: #16a34a;
@@ -124,6 +125,8 @@
       --text-muted: #6b7280;
       --accent: #f97316;
       --accent-hover: #ea580c;
+      --mascot-orange: #f97316;
+      --mascot-cutout: #14161c;
       --accent-soft: rgba(249, 115, 22, 0.13);
       --accent-border: rgba(249, 115, 22, 0.32);
       --ok: #22c55e;
@@ -270,7 +273,7 @@
       backdrop-filter: blur(22px) saturate(140%);
       opacity: 1;
       visibility: visible;
-      transition: opacity 280ms var(--ease-out), visibility 280ms var(--ease-out);
+      transition: opacity 200ms var(--ease-out), visibility 200ms var(--ease-out);
     }
 
     [data-theme="dark"] .loading-splash {
@@ -298,7 +301,7 @@
       align-items: center;
       gap: 10px;
       transform: translateY(0) scale(1);
-      transition: transform 280ms var(--ease-out), opacity 240ms var(--ease-out);
+      transition: transform 200ms var(--ease-out), opacity 180ms var(--ease-out);
     }
 
     [data-theme="dark"] .splash-card {
@@ -320,26 +323,117 @@
       animation: splashPipPulse 1.4s var(--ease-in-out) infinite;
     }
 
-    .splash-avatar-wrap {
-      width: 90px;
-      height: 90px;
-      border-radius: 50%;
-      padding: 3px;
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.08));
-      border: 1px solid var(--border-strong);
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
-      animation: splashFloat 2.8s var(--ease-in-out) infinite;
-      margin-bottom: 4px;
+    .splash-stage {
+      position: relative;
+      width: 146px;
+      height: 118px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 2px;
+      overflow: hidden;
+      border-radius: 18px;
     }
 
-    .splash-avatar {
+    .splash-glow {
+      position: absolute;
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(249, 115, 22, 0.22), transparent 70%);
+      pointer-events: none;
+    }
+
+    .splash-particles {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .sp-dot {
+      position: absolute;
+      top: -8px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.78);
+      opacity: 0;
+      animation: splashSnowFall var(--dur, 2.2s) linear infinite;
+      animation-delay: var(--dly, 0s);
+    }
+
+    html[data-theme="light"] .sp-dot {
+      background: rgba(148, 163, 184, 0.75);
+    }
+
+    .sp-dot.is-ember {
+      background: #f97316;
+      box-shadow: 0 0 6px rgba(249, 115, 22, 0.6);
+      width: 3.5px;
+      height: 3.5px;
+    }
+
+    @keyframes splashSnowFall {
+      0% { transform: translate3d(0, 0, 0) scale(0.8); opacity: 0; }
+      18% { opacity: 0.9; }
+      82% { opacity: 0.75; }
+      100% { transform: translate3d(var(--drift, 8px), 126px, 0) scale(1); opacity: 0; }
+    }
+
+    .splash-avatar-wrap {
+      position: relative;
+      z-index: 2;
+      width: 102px;
+      height: 102px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: splashFloat 2.4s var(--ease-in-out) infinite;
+    }
+
+    .robot-mascot {
       width: 100%;
       height: 100%;
-      border-radius: 50%;
-      background-image: var(--brand-avatar);
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
+      display: block;
+      overflow: visible;
+    }
+
+    .mascot-arm-wave {
+      transform-origin: 36px 85px;
+      animation: robotWave 1.15s var(--ease-in-out) infinite;
+    }
+
+    .mascot-arm-wave.header-arm {
+      animation: none;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .brand-mark:hover .mascot-arm-wave.header-arm {
+        animation: robotWave 0.95s var(--ease-in-out) infinite;
+      }
+    }
+
+    .mascot-eyes {
+      transform-origin: 60px 55px;
+      animation: robotBlink 4.2s ease-in-out infinite;
+    }
+
+    .mascot-hat {
+      transition: opacity 220ms ease;
+    }
+
+    html[data-christmas="off"] .mascot-hat {
+      opacity: 0;
+    }
+
+    @keyframes robotWave {
+      0%, 100% { transform: rotate(-10deg); }
+      50% { transform: rotate(15deg); }
+    }
+
+    @keyframes robotBlink {
+      0%, 44%, 48%, 100% { transform: scaleY(1); }
+      46% { transform: scaleY(0.18); }
     }
 
     .splash-title {
@@ -505,18 +599,20 @@
       top: 0;
       left: 0;
       right: 0;
-      height: 52px;
+      height: 76px;
       pointer-events: none;
       z-index: 40;
-      overflow: hidden;
-      opacity: 0.88;
+      overflow-x: clip;
+      overflow-y: visible;
+      opacity: 0.90;
       transition: opacity 240ms var(--ease-out);
     }
 
     .xmas-garland svg {
       width: 100%;
-      height: 52px;
+      height: 76px;
       display: block;
+      overflow: visible;
     }
 
     .xmas-bulb-group {
@@ -609,29 +705,22 @@
       position: relative;
       width: 46px;
       height: 46px;
-      border-radius: 50%;
+      border-radius: 13px;
       padding: 2px;
-      background: linear-gradient(145deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08));
-      border: 1px solid var(--border-strong);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+      background: var(--mascot-cutout);
+      border: 1px solid rgba(249, 115, 22, 0.28);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       flex-shrink: 0;
-      overflow: hidden;
-      transition: transform 180ms var(--ease-out), box-shadow 200ms var(--ease-out);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: visible;
+      transition: transform 180ms var(--ease-out), border-color 180ms ease;
     }
 
-    html[data-christmas="on"] .brand-mark {
-      box-shadow: 0 6px 20px rgba(148, 163, 255, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.14);
-    }
-
-    .brand-avatar {
-      display: block;
-      width: 100%;
-      height: 100%;
-      border-radius: 50%;
-      background-image: var(--brand-avatar);
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
+    [data-theme="light"] .brand-mark {
+      background: #171921;
+      border-color: rgba(234, 88, 12, 0.34);
     }
 
     .brand-copy {
@@ -669,8 +758,11 @@
     .status-pill {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 3px 9px;
+      height: 24px;
+      padding: 0 9px;
+      line-height: 1;
       border-radius: 999px;
       font-size: 0.74rem;
       font-weight: 600;
@@ -709,6 +801,7 @@
 
     .ctrl-btn {
       height: 36px;
+      line-height: 1;
       padding: 0 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--border);
@@ -776,6 +869,7 @@
 
     .xmas-pill {
       height: 36px;
+      line-height: 1;
       padding: 0 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--xmas-pill-border);
@@ -838,9 +932,14 @@
     }
 
     .announce-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
       font-size: 0.68rem;
       font-weight: 600;
-      padding: 1px 7px;
+      line-height: 1;
+      padding: 0 7px;
       border-radius: 999px;
       background: var(--accent-soft);
       color: var(--accent);
@@ -1072,13 +1171,27 @@
     /* ============================================================
        MAIN WORKSPACE SPLIT (SUB LINK + QR)
        ============================================================ */
+    .shell > * {
+      min-width: 0;
+      max-width: 100%;
+    }
+
     .workspace-grid {
       display: grid;
       grid-template-columns: minmax(0, 1.55fr) minmax(190px, 0.75fr);
       gap: 14px;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .workspace-grid > * {
+      min-width: 0;
+      max-width: 100%;
     }
 
     .panel {
+      min-width: 0;
+      max-width: 100%;
       background: var(--bg-surface);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
@@ -1113,6 +1226,8 @@
 
     .url-box {
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
       padding: 11px 13px;
       border-radius: var(--radius-sm);
       background: var(--bg-inset);
@@ -1143,6 +1258,7 @@
 
     .btn-primary {
       height: 42px;
+      line-height: 1;
       padding: 0 16px;
       border-radius: var(--radius-sm);
       background: var(--accent);
@@ -1171,6 +1287,7 @@
 
     .btn-secondary {
       height: 42px;
+      line-height: 1;
       padding: 0 14px;
       border-radius: var(--radius-sm);
       background: var(--bg-elevated);
@@ -1394,8 +1511,11 @@
     .dns-status-pill {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 4px 10px;
+      height: 26px;
+      padding: 0 10px;
+      line-height: 1;
       border-radius: 999px;
       font-size: 0.74rem;
       font-weight: 600;
@@ -1462,10 +1582,15 @@
     }
 
     .dns-ip-prefix {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      line-height: 1;
       font-size: 0.7rem;
       font-weight: 600;
       color: var(--text-muted);
-      padding: 2px 6px;
+      padding: 0 6px;
       border-radius: 5px;
       background: var(--bg-elevated);
       font-family: var(--font-mono);
@@ -1666,6 +1791,11 @@
     }
 
     .count-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      line-height: 1;
       font-family: var(--font-mono);
       font-size: 0.72rem;
       font-weight: 600;
@@ -1804,14 +1934,29 @@
       border: 1px solid var(--border);
       background: var(--bg-inset);
       color: var(--text-secondary);
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       font-weight: 500;
+      line-height: 1;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      justify-content: center;
+      gap: 6px;
       white-space: nowrap;
       flex-shrink: 0;
       transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .filter-chip > span {
+      display: inline-flex;
+      align-items: center;
+      line-height: 1;
+    }
+
+    .filter-chip .chip-flag + span {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
     }
 
     .filter-chip:hover {
@@ -1829,6 +1974,9 @@
     .chip-flag {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      height: 12px;
+      flex-shrink: 0;
     }
 
     .chips-nav-btn {
@@ -1889,10 +2037,15 @@
     }
 
     .link-protocol {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 22px;
+      line-height: 1;
       font-family: var(--font-mono);
       font-size: 0.69rem;
       font-weight: 600;
-      padding: 2px 7px;
+      padding: 0 7px;
       border-radius: 5px;
       background: var(--bg-elevated);
       border: 1px solid var(--border);
@@ -1917,18 +2070,24 @@
     .cfg-country-badge {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 5px;
-      padding: 2px 6px;
+      height: 22px;
+      padding: 0 6px;
       border-radius: 5px;
       background: var(--bg-inset);
       border: 1px solid var(--border);
       flex-shrink: 0;
       direction: ltr;
+      line-height: 1;
     }
 
     .cfg-flag-emoji {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      height: 12px;
+      flex-shrink: 0;
     }
 
     .flag-svg {
@@ -1936,12 +2095,16 @@
       height: 12px;
       border-radius: 2px;
       display: block;
+      flex-shrink: 0;
     }
 
     .cfg-country-code {
       font-family: var(--font-mono);
       font-size: 0.67rem;
       font-weight: 600;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
       color: var(--text-muted);
     }
 
@@ -2030,8 +2193,11 @@
     .sub-id {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 4px 10px;
+      height: 26px;
+      line-height: 1;
+      padding: 0 10px;
       border-radius: 6px;
       background: var(--bg-surface);
       -webkit-backdrop-filter: var(--glass-blur);
@@ -2367,10 +2533,15 @@
 
     /* DoH section */
     .dns-doh-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      line-height: 1;
       font-family: var(--font-mono);
       font-size: 0.67rem;
       font-weight: 600;
-      padding: 2px 7px;
+      padding: 0 7px;
       border-radius: 5px;
       background: var(--ok-soft);
       color: var(--ok);
@@ -2500,9 +2671,14 @@
     }
 
     .dns-reg-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 22px;
+      line-height: 1;
       font-size: 0.71rem;
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 0 8px;
       border-radius: 999px;
       background: var(--bg-elevated);
       color: var(--text-muted);
@@ -2558,10 +2734,15 @@
     }
 
     .dns-slots-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 22px;
+      line-height: 1;
       font-family: var(--font-mono);
       font-size: 0.73rem;
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 0 8px;
       border-radius: 999px;
       background: var(--bg-surface);
       border: 1px solid var(--border);
@@ -2898,6 +3079,7 @@
 
     .dns-live-bar-btn {
       height: 28px;
+      line-height: 1;
       padding: 0 9px;
       border-radius: 7px;
       border: 1px solid var(--border-strong);
@@ -3065,7 +3247,7 @@
       }
 
       .workspace-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 11px;
       }
 
@@ -3276,6 +3458,9 @@
       .xmas-bulb-halo,
       .splash-pip,
       .splash-avatar-wrap,
+      .mascot-arm-wave,
+      .mascot-eyes,
+      .sp-dot,
       .dns-refresh-btn.is-spinning svg,
       .dns-live-bar-btn.is-spinning svg {
         animation: none !important;
@@ -3306,8 +3491,12 @@
   <div class="loading-splash" id="loadingSplash" role="status" aria-live="polite" aria-label="Loading">
     <div class="splash-card">
       <span class="splash-pip" aria-hidden="true"></span>
-      <div class="splash-avatar-wrap" aria-hidden="true">
-        <div class="splash-avatar"></div>
+      <div class="splash-stage" aria-hidden="true">
+        <span class="splash-glow"></span>
+        <div class="splash-particles"><span class="sp-dot" style="left:8%;--dur:2.1s;--dly:-0.3s;--drift:10px"></span><span class="sp-dot is-ember" style="left:19%;--dur:2.5s;--dly:-1.1s;--drift:-8px"></span><span class="sp-dot" style="left:31%;--dur:1.9s;--dly:-0.7s;--drift:12px"></span><span class="sp-dot is-ember" style="left:44%;--dur:2.3s;--dly:-1.6s;--drift:-6px"></span><span class="sp-dot" style="left:58%;--dur:2.0s;--dly:-0.9s;--drift:8px"></span><span class="sp-dot is-ember" style="left:70%;--dur:2.4s;--dly:-0.4s;--drift:-10px"></span><span class="sp-dot" style="left:82%;--dur:2.2s;--dly:-1.4s;--drift:6px"></span><span class="sp-dot is-ember" style="left:91%;--dur:2.6s;--dly:-0.8s;--drift:-7px"></span><span class="sp-dot" style="left:14%;--dur:2.7s;--dly:-1.9s;--drift:9px"></span><span class="sp-dot" style="left:76%;--dur:2.3s;--dly:-1.25s;--drift:-9px"></span><span class="sp-dot is-ember" style="left:38%;--dur:2.1s;--dly:-1.5s;--drift:11px"></span><span class="sp-dot" style="left:64%;--dur:2.5s;--dly:-0.2s;--drift:-6px"></span></div>
+        <div class="splash-avatar-wrap">
+          <svg class="robot-mascot" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M39 78h42a10 10 0 0 1 10 10v14a6 6 0 0 1-6 6H35a6 6 0 0 1-6-6V88a10 10 0 0 1 10-10z" fill="var(--mascot-orange)"/><path d="M88 83c5.5 2 9 7.5 9.2 14.5a4.5 4.5 0 0 1-8.8 1.2c-.3-4-2-7.2-4.8-8.7z" fill="var(--mascot-orange)"/><path d="M89 83.5c0.4 3.5-0.4 6.5-2.6 8.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="2.2" stroke-linecap="round"/><path d="M51 87.5 60 102l9-14.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><g class="mascot-arm-wave"><path d="M35 83.5c-6.5 0.5-11.5-2.5-14.5-8.5l-5.8 3.2c4.2 8.2 11.2 12.6 20.8 12.8z" fill="var(--mascot-orange)"/><path d="M29.8 81.5c1.2 3.2 1.2 6.8-.2 9.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(15 69)"><ellipse cx="2.2" cy="5.5" rx="5.4" ry="5.0" fill="var(--mascot-orange)"/><rect x="-6.6" y="-2.5" width="3.1" height="7.8" rx="1.55" transform="rotate(-32 -5 1)" fill="var(--mascot-orange)"/><rect x="-2.2" y="-5.6" width="3.0" height="8.5" rx="1.5" transform="rotate(-12 -0.7 -1.5)" fill="var(--mascot-orange)"/><rect x="1.8" y="-5.8" width="3.0" height="8.7" rx="1.5" transform="rotate(8 3.3 -1.5)" fill="var(--mascot-orange)"/><rect x="5.6" y="-3.8" width="2.9" height="7.6" rx="1.45" transform="rotate(28 7 0)" fill="var(--mascot-orange)"/><rect x="6.5" y="1.8" width="6.2" height="2.9" rx="1.45" transform="rotate(24 8 3)" fill="var(--mascot-orange)"/></g></g><rect x="47" y="75.5" width="26" height="4.2" rx="2.1" fill="var(--mascot-cutout)"/><rect x="27" y="34" width="3.2" height="17" rx="1.6" fill="var(--mascot-orange)"/><circle cx="28.6" cy="31.5" r="3.4" fill="var(--mascot-orange)"/><path d="M33 49h-3.2a5.2 5.2 0 0 0-5.2 5.2v6.6a5.2 5.2 0 0 0 5.2 5.2H33z" fill="var(--mascot-orange)"/><path d="M87 49h3.2a5.2 5.2 0 0 1 5.2 5.2v6.6a5.2 5.2 0 0 1-5.2 5.2H87z" fill="var(--mascot-orange)"/><rect x="32.5" y="37.5" width="55" height="39.5" rx="16.5" fill="var(--mascot-orange)"/><rect x="39.5" y="44" width="41" height="27.5" rx="10.5" fill="var(--mascot-cutout)"/><g class="mascot-eyes"><path d="M47.8 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/><path d="M64 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/></g><path d="M54.2 61.5c2.2 3.8 9.4 3.8 11.6 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.0" stroke-linecap="round"/><g class="mascot-hat"><path d="M35.5 34.5C40 16.5 64 9.5 85 18c4.2 1.8 7.5 6.8 9.4 13.5l-6.8 2.2c-2.2-5.5-5.2-8.2-9-8.5-8.5-.7-14.2 3.8-18.8 10.6z" fill="var(--mascot-orange)" stroke="var(--mascot-cutout)" stroke-width="2.4" stroke-linejoin="round"/><path d="M32.5 36.2c13.5-8.8 39-9.5 54-1.8 2.4 1.2 1.2 6.8-2.2 6.8-14.5-6.2-35.8-5.4-49.2 1.8-3.4 1.6-5.2-4.8-2.6-6.8z" fill="var(--mascot-orange)" stroke="var(--mascot-cutout)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="92.2" cy="36.2" r="5.6" fill="var(--mascot-cutout)" stroke="var(--mascot-orange)" stroke-width="3.0"/></g></svg>
+        </div>
       </div>
       <div class="splash-title" id="splashTitle">{{ if .subTitle }}{{ .subTitle }}{{ else }}VeloraSub{{ end }}</div>
       <div class="splash-sub">
@@ -3329,7 +3518,7 @@
 
   <!-- Christmas Fairy Light Garland -->
   <div class="xmas-garland" id="christmasGarland" aria-hidden="true">
-    <svg viewBox="0 0 1440 52" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" id="garlandSvg"></svg>
+    <svg viewBox="0 0 1440 76" preserveAspectRatio="xMidYMin slice" xmlns="http://www.w3.org/2000/svg" id="garlandSvg"></svg>
   </div>
   <canvas id="snowCanvas" aria-hidden="true"></canvas>
 
@@ -3354,9 +3543,10 @@
     <!-- Top Header -->
     <header class="topbar">
       <div class="brand-group">
-        <div class="brand-mark" role="img" aria-label="Brand avatar">
-          <span class="brand-avatar" aria-hidden="true"></span>
+        <div class="brand-mark" role="img" aria-label="Brand mascot">
+          <svg class="robot-mascot" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M39 78h42a10 10 0 0 1 10 10v14a6 6 0 0 1-6 6H35a6 6 0 0 1-6-6V88a10 10 0 0 1 10-10z" fill="var(--mascot-orange)"/><path d="M88 83c5.5 2 9 7.5 9.2 14.5a4.5 4.5 0 0 1-8.8 1.2c-.3-4-2-7.2-4.8-8.7z" fill="var(--mascot-orange)"/><path d="M89 83.5c0.4 3.5-0.4 6.5-2.6 8.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="2.2" stroke-linecap="round"/><path d="M51 87.5 60 102l9-14.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/><g class="mascot-arm-wave header-arm"><path d="M35 83.5c-6.5 0.5-11.5-2.5-14.5-8.5l-5.8 3.2c4.2 8.2 11.2 12.6 20.8 12.8z" fill="var(--mascot-orange)"/><path d="M29.8 81.5c1.2 3.2 1.2 6.8-.2 9.5" fill="none" stroke="var(--mascot-cutout)" stroke-width="2.2" stroke-linecap="round"/><g transform="translate(15 69)"><ellipse cx="2.2" cy="5.5" rx="5.4" ry="5.0" fill="var(--mascot-orange)"/><rect x="-6.6" y="-2.5" width="3.1" height="7.8" rx="1.55" transform="rotate(-32 -5 1)" fill="var(--mascot-orange)"/><rect x="-2.2" y="-5.6" width="3.0" height="8.5" rx="1.5" transform="rotate(-12 -0.7 -1.5)" fill="var(--mascot-orange)"/><rect x="1.8" y="-5.8" width="3.0" height="8.7" rx="1.5" transform="rotate(8 3.3 -1.5)" fill="var(--mascot-orange)"/><rect x="5.6" y="-3.8" width="2.9" height="7.6" rx="1.45" transform="rotate(28 7 0)" fill="var(--mascot-orange)"/><rect x="6.5" y="1.8" width="6.2" height="2.9" rx="1.45" transform="rotate(24 8 3)" fill="var(--mascot-orange)"/></g></g><rect x="47" y="75.5" width="26" height="4.2" rx="2.1" fill="var(--mascot-cutout)"/><rect x="27" y="34" width="3.2" height="17" rx="1.6" fill="var(--mascot-orange)"/><circle cx="28.6" cy="31.5" r="3.4" fill="var(--mascot-orange)"/><path d="M33 49h-3.2a5.2 5.2 0 0 0-5.2 5.2v6.6a5.2 5.2 0 0 0 5.2 5.2H33z" fill="var(--mascot-orange)"/><path d="M87 49h3.2a5.2 5.2 0 0 1 5.2 5.2v6.6a5.2 5.2 0 0 1-5.2 5.2H87z" fill="var(--mascot-orange)"/><rect x="32.5" y="37.5" width="55" height="39.5" rx="16.5" fill="var(--mascot-orange)"/><rect x="39.5" y="44" width="41" height="27.5" rx="10.5" fill="var(--mascot-cutout)"/><g class="mascot-eyes"><path d="M47.8 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/><path d="M64 55.8a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.2" stroke-linecap="round"/></g><path d="M54.2 61.5c2.2 3.8 9.4 3.8 11.6 0" fill="none" stroke="var(--mascot-orange)" stroke-width="3.0" stroke-linecap="round"/><g class="mascot-hat"><path d="M35.5 34.5C40 16.5 64 9.5 85 18c4.2 1.8 7.5 6.8 9.4 13.5l-6.8 2.2c-2.2-5.5-5.2-8.2-9-8.5-8.5-.7-14.2 3.8-18.8 10.6z" fill="var(--mascot-orange)" stroke="var(--mascot-cutout)" stroke-width="2.4" stroke-linejoin="round"/><path d="M32.5 36.2c13.5-8.8 39-9.5 54-1.8 2.4 1.2 1.2 6.8-2.2 6.8-14.5-6.2-35.8-5.4-49.2 1.8-3.4 1.6-5.2-4.8-2.6-6.8z" fill="var(--mascot-orange)" stroke="var(--mascot-cutout)" stroke-width="2.4" stroke-linejoin="round"/><circle cx="92.2" cy="36.2" r="5.6" fill="var(--mascot-cutout)" stroke="var(--mascot-orange)" stroke-width="3.0"/></g></svg>
         </div>
+        <span id="brandEnRawSource" style="display:none !important;" aria-hidden="true"></span>
         <div class="brand-copy">
           <div class="brand-title-line">
             <h1 class="brand-title" id="titleText">{{ if .subTitle }}{{ .subTitle }}{{ else }}Subscription{{ end }}</h1>
@@ -3934,7 +4124,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         var segW = 240;
         var count = 6;
         var yPeak = 6;
-        var yCtrl = 54;
+        var yCtrl = 50;
         var d = 'M0,' + yPeak + ' ';
         for (var i = 0; i < count; i++) {
           var x1 = i * segW + segW * 0.5;
@@ -4362,6 +4552,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       var serverFiltersReady = false;
       var updateGamingDnsI18n = function() {};
       var subAnnounceState = { fa: '', en: '', dismissedKey: '' };
+      var subBrandState = { fa: '', en: '' };
       var themeAnimTimer = 0;
 
       function updateThemeIcons() {
@@ -4747,8 +4938,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         if (!isRawTemplatePreview) return;
         translations.en.title = 'Demo Gaming Sub';
         translations.fa.title = 'اشتراک نمونه گیمینگ';
+        subBrandState.fa = 'اشتراک نمونه گیمینگ';
+        subBrandState.en = 'VeloraSub';
         var spT = document.getElementById('splashTitle');
-        if (spT) spT.textContent = 'VeloraSub';
+        if (spT) spT.textContent = currentLang === 'en' ? subBrandState.en : subBrandState.fa;
         var badge = document.querySelector('.status-pill');
         if (badge) badge.className = 'status-pill enabled';
         var idTxt = document.getElementById('footerSubIdText');
@@ -4903,6 +5096,20 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           });
         }
       }
+
+      function initBrandNames() {
+        var titleEl = document.getElementById('titleText');
+        var rawTitle = titleEl ? titleEl.textContent.trim() : '';
+        if (rawTitle && rawTitle.indexOf('{' + '{') === -1 && !subBrandState.fa) {
+          subBrandState.fa = rawTitle;
+        }
+        var brEnEl = document.getElementById('brandEnRawSource');
+        if (brEnEl) {
+          var brEn = decodeAnnounceValue(brEnEl.textContent).replace(/\s+/g, ' ').trim();
+          if (brEn) subBrandState.en = brEn;
+        }
+      }
+      initBrandNames();
 
       function initAnnounceCard() {
         var rawFaEl = document.getElementById('announceRawSource');
@@ -5279,8 +5486,16 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         root.setAttribute('lang', currentLang);
         root.setAttribute('dir', currentLang === 'fa' ? 'rtl' : 'ltr');
 
+        var activeBrand = currentLang === 'en'
+          ? (subBrandState.en || subBrandState.fa || t.title)
+          : (subBrandState.fa || subBrandState.en || t.title);
+        if (activeBrand) {
+          var spTitleEl = document.getElementById('splashTitle');
+          if (spTitleEl) spTitleEl.textContent = activeBrand;
+          document.title = activeBrand;
+        }
         var map = {
-          titleText: t.title,
+          titleText: activeBrand,
           langLabel: currentLang === 'fa' ? 'FA' : 'EN',
           lblChristmasToggle: t.christmas_label,
           lblRemainingOf: t.remaining_of,
@@ -6226,6 +6441,20 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
               refreshAnnounceCard();
             }
           }
+          if (typeof data.brand_en === 'string') {
+            var liveBrandEn = decodeAnnounceValue(data.brand_en).replace(/\s+/g, ' ').trim();
+            if (liveBrandEn !== subBrandState.en) {
+              subBrandState.en = liveBrandEn;
+              if (currentLang === 'en') {
+                var bt = liveBrandEn || subBrandState.fa || translations.en.title;
+                var ttl = document.getElementById('titleText');
+                var sttl = document.getElementById('splashTitle');
+                if (ttl && bt) ttl.textContent = bt;
+                if (sttl && bt) sttl.textContent = bt;
+                if (bt) document.title = bt;
+              }
+            }
+          }
           if (!gamingDnsState.detectedIp && gamingDnsState.ipv6Client && forceRefresh) {
             setDnsModalFeedback('error', currentLang === 'fa' ? 'اتصال شما با IPv6 است؛ از اینترنت IPv4 استفاده کنید.' : 'Your connection uses IPv6; please switch to IPv4.');
           }
@@ -6563,7 +6792,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         markSplashRow(splashRowConfig, 'is-ok');
         markSplashRow(splashRowDns, dnsTone || 'is-ok');
         const elapsed = Date.now() - splashStartTs;
-        const waitMs = prefersReducedMotion ? 0 : Math.max(0, 480 - elapsed);
+        const waitMs = prefersReducedMotion ? 0 : Math.max(0, 380 - elapsed);
         setTimeout(function() {
           if (splashEl) {
             splashEl.classList.add('is-done');
@@ -6577,7 +6806,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       updateGamingDnsI18n(currentLang);
       if (GAMING_DNS_CONFIG.enabled) {
         markSplashRow(splashRowDns, 'is-loading');
-        const hardCap = setTimeout(function() { dismissSplash('is-warn'); }, 1100);
+        // Never stall on slow/remote DNS API; dismiss quickly while status finishes in background
+        const hardCap = setTimeout(function() { dismissSplash('is-ok'); }, 600);
         Promise.resolve(loadGamingDnsStatus(false)).then(function() {
           clearTimeout(hardCap);
           dismissSplash(gamingDnsState.loaded ? 'is-ok' : 'is-warn');

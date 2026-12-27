@@ -17,6 +17,7 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_ANNOUNCE_FILE = Path("/etc/gaming-dns-foreign/announce_en.txt")
+DEFAULT_BRAND_FILE = Path("/etc/gaming-dns-foreign/brand_en.txt")
 DEFAULT_CONFIG_ENV = Path("/etc/gaming-dns-foreign/config.env")
 DEFAULT_TEMPLATE = Path("/opt/gaming-dns-foreign/index.html.template")
 DEFAULT_RENDERER = Path("/opt/gaming-dns-foreign/render_dns_configs.py")
@@ -86,6 +87,7 @@ def resolve_api_target(config_env: Path) -> tuple[str, str]:
 
 def redeploy_templates(
     announce_file: Path,
+    brand_file: Path = DEFAULT_BRAND_FILE,
     config_env: Path = DEFAULT_CONFIG_ENV,
     template_path: Path = DEFAULT_TEMPLATE,
     renderer_path: Path = DEFAULT_RENDERER,
@@ -115,6 +117,8 @@ def redeploy_templates(
                 str(template_path),
                 "--announce-en-file",
                 str(announce_file),
+                "--brand-en-file",
+                str(brand_file),
                 "--output",
                 str(nodns_html),
             ],
@@ -135,6 +139,8 @@ def redeploy_templates(
             api_base_url,
             "--announce-en-file",
             str(announce_file),
+            "--brand-en-file",
+            str(brand_file),
             "--output",
             str(velora_html),
         ],
@@ -188,6 +194,7 @@ def main() -> int:
         description="Manage the English announcement displayed in LTR mode on the 3X-UI subscription page."
     )
     parser.add_argument("--file", default=str(DEFAULT_ANNOUNCE_FILE), help="Path to announce_en.txt")
+    parser.add_argument("--brand-file", default=str(DEFAULT_BRAND_FILE), help="Path to brand_en.txt")
     parser.add_argument("--config-env", default=str(DEFAULT_CONFIG_ENV), help="Path to foreign config.env")
     parser.add_argument("--template", default=str(DEFAULT_TEMPLATE), help="Path to index.html.template")
     parser.add_argument("--renderer", default=str(DEFAULT_RENDERER), help="Path to render_dns_configs.py")
@@ -234,6 +241,7 @@ def main() -> int:
         try:
             redeploy_templates(
                 announce_file=announce_file,
+                brand_file=Path(args.brand_file),
                 config_env=Path(args.config_env),
                 template_path=Path(args.template),
                 renderer_path=Path(args.renderer),
