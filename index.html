@@ -1242,67 +1242,6 @@
     .usage-fill.unlimited { background: var(--ok); }
 
     /* ============================================================
-       SMART ALERT BANNER
-       ============================================================ */
-    .alert-banner {
-      display: none;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 11px 14px;
-      border-radius: var(--radius-md);
-      border: 1px solid var(--warn-border);
-      background: var(--warn-soft);
-      color: var(--text-primary);
-      font-size: 0.84rem;
-    }
-
-    .alert-banner.is-visible {
-      display: flex;
-      flex-wrap: wrap;
-    }
-
-    .alert-banner.alert-danger {
-      border-color: var(--danger-border);
-      background: var(--danger-soft);
-    }
-
-    .alert-banner-main {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-weight: 500;
-    }
-
-    .alert-banner-main .icon {
-      color: var(--warn);
-    }
-
-    .alert-banner.alert-danger .alert-banner-main .icon {
-      color: var(--danger);
-    }
-
-    .alert-renew-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 32px;
-      padding: 0 12px;
-      border-radius: 7px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-strong);
-      font-size: 0.78rem;
-      font-weight: 600;
-      text-decoration: none;
-      transition: border-color 0.15s var(--ease-out), background-color 0.15s var(--ease-out);
-    }
-
-    .alert-renew-btn:hover {
-      border-color: var(--accent);
-      background: var(--bg-elevated);
-    }
-
-    /* ============================================================
        MAIN WORKSPACE SPLIT (SUB LINK + QR)
        ============================================================ */
     .shell > * {
@@ -1602,6 +1541,48 @@
 
     .renew-bar.is-visible {
       display: flex;
+    }
+
+    .renew-bar.is-warn {
+      border-color: var(--warn-border);
+      background: var(--warn-soft);
+    }
+
+    .renew-bar.is-warn .renew-bar-icon {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn);
+    }
+
+    .renew-bar.is-warn .renew-bar-sub {
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    .renew-bar.is-danger {
+      border-color: var(--danger-border);
+      background: var(--danger-soft);
+    }
+
+    .renew-bar.is-danger .renew-bar-icon {
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+
+    .renew-bar.is-danger .renew-bar-sub {
+      color: var(--danger);
+      font-weight: 600;
+    }
+
+    .renew-bar.is-danger .renew-bar-btn {
+      background: var(--danger);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .renew-bar.is-danger .renew-bar-btn:hover {
+        background: #dc2626;
+      }
     }
 
     .renew-bar-main {
@@ -4464,18 +4445,6 @@
       </div>
     </section>
 
-    <!-- Smart Subscription Alert -->
-    <div class="alert-banner" id="subAlertBanner" role="status" aria-live="polite">
-      <div class="alert-banner-main">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>
-        <span id="subAlertText"></span>
-      </div>
-      <a href="#renew" target="_blank" rel="noopener" class="alert-renew-btn" id="subAlertRenewBtn" data-support-url="{{ .subSupportUrl }}">
-        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-        <span id="lblAlertRenew">تمدید اشتراک</span>
-      </a>
-    </div>
-
     <!-- Main Subscription Link & QR Workspace -->
     <section class="workspace-grid" aria-label="Subscription link and apps">
       <div class="panel">
@@ -4577,7 +4546,7 @@
         </div>
       </div>
       <span id="renewBotRawSource" style="display:none !important;" aria-hidden="true"></span>
-      <a href="#renew" target="_blank" rel="noopener" class="renew-bar-btn" id="renewSubLink">
+      <a href="#renew" target="_blank" rel="noopener" class="renew-bar-btn" id="renewSubLink" data-support-url="{{ .subSupportUrl }}">
         <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
         <span id="lblRenewBarBtn">تمدید اشتراک</span>
       </a>
@@ -6517,10 +6486,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           }
         }
 
-        // Alert Banner
-        var banner = document.getElementById('subAlertBanner');
-        var alertTxt = document.getElementById('subAlertText');
-        if (!banner || !alertTxt) return;
+        // Unified Renew Subscription Bar Live Reason (volume / days / expiry status)
+        var renewSec = document.getElementById('renewSubSection');
+        var renewSubEl = document.getElementById('lblRenewBarSub');
+        if (!renewSec || !renewSubEl) return;
         var hasExp = expiryTs > 0;
         var diffSec = hasExp ? expiryTs - now : Infinity;
         var isExp = hasExp && diffSec <= 0;
@@ -6538,12 +6507,25 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         else if (isLowV && isLowD) { sev = 'warn'; msg = t.alert_low_both.replace('{vol}', fmtV(remG)).replace('{days}', fmtD(diffSec)); }
         else if (isLowV) { sev = 'warn'; msg = t.alert_low_vol.replace('{vol}', fmtV(remG)).replace('{pct}', String(Math.max(1, Math.round((remG / totalGB) * 100)))); }
         else if (isLowD) { sev = 'warn'; msg = t.alert_low_days.replace('{days}', fmtD(diffSec)); }
-        banner.classList.remove('is-visible', 'alert-danger');
-        if (sev !== 'none') {
-          alertTxt.textContent = msg;
-          banner.classList.add('is-visible');
-          if (sev === 'danger') banner.classList.add('alert-danger');
+        else if (hasVol && hasExp) {
+          msg = currentLang === 'fa'
+            ? (fmtV(remG) + ' حجم و ' + fmtD(diffSec) + ' اعتبار باقی‌مانده — تمدید سریع از ربات')
+            : (fmtV(remG) + ' & ' + fmtD(diffSec) + ' remaining — quick renewal via Telegram bot');
+        } else if (hasVol) {
+          msg = currentLang === 'fa'
+            ? (fmtV(remG) + ' از حجم باقی‌مانده — تمدید سریع از ربات')
+            : (fmtV(remG) + ' remaining — quick renewal via Telegram bot');
+        } else if (hasExp) {
+          msg = currentLang === 'fa'
+            ? (fmtD(diffSec) + ' از اعتبار باقی‌مانده — تمدید سریع از ربات')
+            : (fmtD(diffSec) + ' remaining — quick renewal via Telegram bot');
+        } else {
+          msg = t.renew_bar_sub;
         }
+        renewSubEl.textContent = msg;
+        renewSec.classList.remove('is-warn', 'is-danger');
+        if (sev === 'warn') renewSec.classList.add('is-warn');
+        else if (sev === 'danger') renewSec.classList.add('is-danger');
       }
 
       // Smart Telegram Renew Deep Link (Direct <=64 chars or Base64URL without '=')
@@ -6603,8 +6585,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           var fromSlot = normalizeBotUsername(rawSrc.textContent);
           if (fromSlot) return fromSlot;
         }
-        var alertBtn = document.getElementById('subAlertRenewBtn');
-        var supUrl = alertBtn ? (alertBtn.getAttribute('data-support-url') || '').trim() : '';
+        var renewLinkEl = document.getElementById('renewSubLink');
+        var supUrl = renewLinkEl ? (renewLinkEl.getAttribute('data-support-url') || '').trim() : '';
         if (!supUrl) {
           var supEl = document.getElementById('supportLink');
           supUrl = supEl ? (supEl.getAttribute('href') || '').trim() : '';
@@ -6628,17 +6610,6 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           } else {
             linkEl.setAttribute('href', '#renew');
             section.classList.remove('is-visible');
-          }
-        }
-        var alertBtn = document.getElementById('subAlertRenewBtn');
-        if (alertBtn) {
-          if (renewUrl) {
-            alertBtn.setAttribute('href', renewUrl);
-            alertBtn.style.display = '';
-          } else if (!isRawTemplatePreview) {
-            var sup = (alertBtn.getAttribute('data-support-url') || '').trim();
-            if (!sup || sup.indexOf('{' + '{') !== -1) alertBtn.style.display = 'none';
-            else { alertBtn.setAttribute('href', sup); alertBtn.style.display = ''; }
           }
         }
       }
@@ -6743,7 +6714,6 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           lblNoFilterResults: t.no_filter_results,
           lblAnnounceTitle: t.announce_title,
           lblAnnounceBadge: t.announce_badge,
-          lblAlertRenew: t.alert_renew,
           lblRenewBarTitle: t.renew_bar_title,
           lblRenewBarSub: t.renew_bar_sub,
           lblRenewBarBtn: t.renew_bar_btn,
