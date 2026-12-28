@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 10, 1), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 11, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1549,6 +1549,21 @@ def run_tests() -> None:
                 "scrollbar-gutter: stable;",
                 "@supports not selector(::-webkit-scrollbar)",
                 "var bwAfter = document.body.getBoundingClientRect().width;",
+                'id="renewSubSection"',
+                'id="renewSubLink"',
+                'id="renewBotRawSource"',
+                "buildTelegramRenewUrl",
+                "toBase64UrlNoPad",
+                "renew_b64_",
+                "is-opening",
+                "is-animating",
+                "overflow-y: hidden !important;",
+                "servers-icon-box",
+                "servers-chevron-box",
+                "servers-header-divider",
+                "sp-arm-rest",
+                "-webkit-search-cancel-button",
+                'inputmode="search"',
                 "velora-bot",
                 "sp-impact-ring",
                 "sp-impact-ray",

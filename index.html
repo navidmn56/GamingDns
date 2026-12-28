@@ -445,10 +445,11 @@
       will-change: stroke-dashoffset, opacity;
     }
 
-    /* Frame 0 strict visibility: prevent any flash of completed/error layers before GSAP boots */
+    /* Frame 0 strict visibility: prevent any flash of completed/error/waving layers before GSAP boots */
     .sp-face-awake,
     .sp-face-ready,
     .sp-face-error,
+    .sp-arm-wave,
     .sp-v-orange,
     .sp-v-error,
     .sp-orbit-comet,
@@ -473,6 +474,7 @@
     .sp-orbit-comet,
     .sp-dash-ring,
     .sp-bot-body,
+    .sp-arm-rest,
     .sp-arm-wave,
     .sp-sparkle,
     .sp-sparkle-2,
@@ -1582,6 +1584,96 @@
     }
 
     /* ============================================================
+       DEDICATED RENEW SUBSCRIPTION BAR (SEPARATE FROM SUPPORT)
+       ============================================================ */
+    .renew-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 13px 16px;
+      background: var(--bg-surface);
+      -webkit-backdrop-filter: var(--glass-blur);
+      backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .renew-bar.is-visible {
+      display: flex;
+    }
+
+    .renew-bar-main {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .renew-bar-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .renew-bar-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .renew-bar-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      line-height: 1.3;
+    }
+
+    .renew-bar-sub {
+      font-size: 0.77rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+
+    .renew-bar-btn {
+      height: 38px;
+      padding: 0 15px;
+      border-radius: var(--radius-sm);
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 150ms var(--ease-out), transform 160ms var(--ease-out);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .renew-bar-btn:hover {
+        background: var(--accent-hover);
+      }
+    }
+
+    .renew-bar-btn:active {
+      transform: scale(0.97);
+    }
+
+    /* ============================================================
        GAMING DNS & DOH CARD
        ============================================================ */
     .gaming-dns-card {
@@ -1888,29 +1980,73 @@
     }
 
     .section-header {
-      padding: 12px 16px;
+      padding: 8px 12px 8px 10px;
       display: flex;
       align-items: center;
-      justify-content: space-between;
       gap: 10px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+      border-bottom: 1px solid transparent;
+    }
+
+    html[dir="rtl"] .section-header {
+      padding: 8px 10px 8px 12px;
+    }
+
+    .links-section.is-expanded .section-header {
+      border-bottom-color: var(--border);
+      background: var(--bg-elevated);
     }
 
     .section-title {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--text-primary);
+      flex: 1 1 auto;
+      min-width: 0;
+      text-align: start;
+      padding: 6px 8px;
+      border-radius: 10px;
+      transition: background-color 160ms var(--ease-out), transform 150ms var(--ease-out);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .section-title:hover {
+        background: var(--bg-hover);
+      }
+    }
+
+    .section-title:active {
+      transform: scale(0.985);
+    }
+
+    .servers-icon-box {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      color: var(--text-primary);
-      flex: 1;
-      min-width: 180px;
-      text-align: start;
-      padding: 4px 0;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out), color 200ms var(--ease-out);
+    }
+
+    .links-section.is-expanded .servers-icon-box {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
     }
 
     .servers-toggle-copy {
       display: flex;
       flex-direction: column;
-      gap: 1px;
+      gap: 2px;
+      min-width: 0;
+      flex: 1 1 auto;
     }
 
     .servers-toggle-heading {
@@ -1919,6 +2055,7 @@
       gap: 8px;
       font-size: 0.94rem;
       font-weight: 600;
+      line-height: 1.25;
     }
 
     .count-badge {
@@ -1928,24 +2065,66 @@
       height: 20px;
       line-height: 1;
       font-family: var(--font-mono);
-      font-size: 0.72rem;
+      font-size: 0.71rem;
       font-weight: 600;
       color: var(--text-secondary);
       background: var(--bg-elevated);
       border: 1px solid var(--border);
       border-radius: 999px;
-      padding: 1px 8px;
+      padding: 0 8px;
       direction: ltr;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+      transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out), color 200ms var(--ease-out);
+    }
+
+    .links-section.is-expanded .section-title .count-badge {
+      background: var(--bg-surface);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
     }
 
     .servers-toggle-hint {
       font-size: 0.74rem;
       color: var(--text-muted);
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .servers-chevron-box {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--bg-inset);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-inline-start: auto;
+      flex-shrink: 0;
+      transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out), color 180ms var(--ease-out);
+    }
+
+    .links-section.is-expanded .servers-chevron-box {
+      background: var(--bg-surface);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
     }
 
     .servers-chevron {
-      color: var(--text-muted);
+      color: currentColor;
+      transform-origin: center;
       will-change: transform;
+    }
+
+    .servers-header-divider {
+      width: 1px;
+      height: 24px;
+      background: var(--border);
+      flex-shrink: 0;
     }
 
     .servers-collapse {
@@ -1954,6 +2133,7 @@
       overflow: hidden;
       display: none;
       will-change: height, opacity;
+      transform-origin: top center;
     }
 
     .links-section.is-expanded .servers-collapse {
@@ -1971,13 +2151,22 @@
       font-weight: 500;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      transition: background-color 0.15s var(--ease-out), border-color 0.15s var(--ease-out);
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out);
     }
 
-    .copy-all-btn:hover {
-      background: var(--bg-hover);
-      border-color: var(--border-strong);
+    @media (hover: hover) and (pointer: fine) {
+      .copy-all-btn:hover {
+        background: var(--bg-hover);
+        border-color: var(--border-strong);
+      }
+    }
+
+    .copy-all-btn:active {
+      transform: scale(0.97);
     }
 
     .servers-filter-bar {
@@ -1985,7 +2174,7 @@
       padding: 12px 16px;
       flex-direction: column;
       gap: 9px;
-      border-top: 1px solid var(--border);
+      border-top: none;
     }
 
     .servers-filter-bar.is-hidden-few {
@@ -2026,6 +2215,21 @@
     .servers-search-input:focus {
       outline: none;
       border-color: var(--accent);
+    }
+
+    .servers-search-input::-webkit-search-cancel-button,
+    .servers-search-input::-webkit-search-decoration,
+    .servers-search-input::-webkit-search-results-button,
+    .servers-search-input::-webkit-search-results-decoration {
+      -webkit-appearance: none;
+      appearance: none;
+      display: none;
+    }
+
+    .servers-search-input::-ms-clear {
+      display: none;
+      width: 0;
+      height: 0;
     }
 
     .servers-search-clear {
@@ -2421,12 +2625,24 @@
 
     .gaming-dns-modal-content .dns-modal-body {
       overflow-y: auto;
+      overflow-x: hidden;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
       touch-action: pan-y;
-      padding-bottom: 4px;
+      padding-bottom: 8px;
       flex: 1 1 auto;
       min-height: 0;
+    }
+
+    @media (min-width: 769px) {
+      .gaming-dns-modal-content .dns-modal-body {
+        scrollbar-gutter: stable;
+      }
+    }
+
+    #gamingDnsModal.is-opening .dns-modal-body,
+    .gaming-dns-modal-content .dns-modal-body.is-animating {
+      overflow-y: hidden !important;
     }
 
     .gaming-dns-modal-content .modal-actions {
@@ -3726,13 +3942,23 @@
         grid-template-columns: 1fr;
       }
 
-      /* Mobile Servers opens as a native Vaul Bottom Sheet (#serversModal) */
-      .links-section .servers-collapse {
-        display: none !important;
+      /* Mobile Servers expands smoothly downward in-place as an accordion */
+      .links-section .section-header {
+        padding: 7px 10px 7px 8px;
+        gap: 8px;
       }
 
-      .links-section .servers-chevron {
-        transform: rotate(0deg) !important;
+      html[dir="rtl"] .links-section .section-header {
+        padding: 7px 8px 7px 10px;
+      }
+
+      .links-section .servers-filter-bar {
+        padding: 10px 12px;
+      }
+
+      .links-section .link-item {
+        padding: 11px 12px;
+        min-height: 48px;
       }
 
       .gaming-dns-modal-content .dns-modal-body,
@@ -3932,12 +4158,54 @@
         flex: none;
       }
 
+      .renew-bar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 13px 14px;
+        gap: 11px;
+      }
+
+      .renew-bar-btn {
+        width: 100%;
+        min-height: 42px;
+      }
+
       .section-header {
-        padding: 11px 12px;
+        padding: 7px 9px 7px 7px;
+        gap: 7px;
+      }
+
+      html[dir="rtl"] .section-header {
+        padding: 7px 7px 7px 9px;
       }
 
       .section-title {
-        min-width: 140px;
+        min-width: 0;
+        padding: 5px 6px;
+        gap: 9px;
+      }
+
+      .servers-icon-box {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+      }
+
+      .servers-chevron-box {
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+      }
+
+      .copy-all-btn {
+        height: 34px;
+        padding: 0 10px;
+        font-size: 0.76rem;
+        gap: 5px;
+      }
+
+      .servers-header-divider {
+        height: 20px;
       }
 
       .link-item {
@@ -4051,7 +4319,7 @@
   <div class="loading-splash" id="loadingSplash" role="status" aria-live="polite" aria-label="Loading">
     <div class="splash-card" id="splashCard">
       <div class="splash-stage" id="splashStage" aria-hidden="true">
-        <svg class="velora-splash-svg" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="vbBodyS" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#d8e1ee"/></linearGradient><linearGradient id="vbHatS" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fb7185"/><stop offset="45%" stop-color="#ef4444"/><stop offset="100%" stop-color="#b91c1c"/></linearGradient><radialGradient id="vbAuraS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#f97316" stop-opacity="0.45"/><stop offset="65%" stop-color="#f97316" stop-opacity="0.12"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient><radialGradient id="vbErrAuraS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ef4444" stop-opacity="0.34"/><stop offset="68%" stop-color="#ef4444" stop-opacity="0.11"/><stop offset="100%" stop-color="#ef4444" stop-opacity="0"/></radialGradient><radialGradient id="vbFlashS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff7ed" stop-opacity="0.95"/><stop offset="45%" stop-color="#fb923c" stop-opacity="0.55"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient></defs><circle class="sp-ready-aura" cx="80" cy="80" r="64" fill="url(#vbAuraS)"/><circle class="sp-err-aura" cx="80" cy="80" r="66" fill="url(#vbErrAuraS)"/><circle class="sp-impact-flash" cx="80" cy="80" r="58" fill="url(#vbFlashS)"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="1.6"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#fb923c" stroke-width="1.3"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#fdba74" stroke-width="1.0"/><circle class="sp-impact-ring" cx="80" cy="80" r="52" fill="none" stroke="#fb923c" stroke-width="3.2"/><g class="sp-impact-rays"><g transform="rotate(0 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(45 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(90 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(135 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(180 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(225 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(270 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(315 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g></g><circle class="sp-dash-ring" cx="80" cy="80" r="52" fill="none" stroke="var(--splash-ring-muted)" stroke-width="1.5" stroke-dasharray="4 4"/><g class="sp-orbit-comet"><circle class="sp-comet-arc" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="32 68" transform="rotate(-70 80 80)"/><circle class="sp-comet-arc-2" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="18 82" transform="rotate(120 80 80)"/></g><circle class="sp-ready-ring" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" transform="rotate(-90 80 80)"/><g class="sp-err-ring"><circle pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#ef4444" stroke-width="7.2" stroke-linecap="round" opacity="0.24" stroke-dasharray="6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 16" transform="rotate(-61.2 80 80)"/><circle pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 16" transform="rotate(-61.2 80 80)"/></g><g class="sp-err-wifi"><path d="M70.5 22.4a13.5 13.5 0 0 1 19 0" fill="none" stroke="#ef4444" stroke-width="2.1" stroke-linecap="round" opacity="0.5"/><path d="M73.5 25.5a9.2 9.2 0 0 1 13 0" fill="none" stroke="#f87171" stroke-width="2.1" stroke-linecap="round" opacity="0.78"/><path d="M76.6 28.5a4.8 4.8 0 0 1 6.8 0" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round"/><circle cx="80" cy="31.8" r="1.6" fill="#ef4444"/><line x1="71.2" y1="18.6" x2="85.2" y2="32.6" stroke="var(--mascot-splash-bg)" stroke-width="4.2" stroke-linecap="round"/><line x1="71.2" y1="18.6" x2="85.2" y2="32.6" stroke="#ef4444" stroke-width="2.3" stroke-linecap="round"/><path d="M88.5 24.4l4.5 7.7a.9.9 0 0 1-.8 1.35h-9a.9.9 0 0 1-.8-1.35l4.5-7.7a.9.9 0 0 1 1.6 0z" fill="#ef4444" stroke="var(--mascot-splash-bg)" stroke-width="1.2" stroke-linejoin="round"/><line x1="87.7" y1="27.4" x2="87.7" y2="29.9" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/><circle cx="87.7" cy="31.7" r="0.85" fill="#ffffff"/></g><g class="sp-signal-group" fill="none" stroke="#f97316" stroke-linecap="round"><path class="sp-sig-arc" d="M49 55a7 7 0 0 1 5-7" stroke-width="1.7"/><path class="sp-sig-arc" d="M45 55a11 11 0 0 1 8-11" stroke-width="1.4"/></g><path class="sp-sparkle" d="M46 53l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z" fill="#fbbf24"/><path class="sp-sparkle-2" d="M112 50l1.1 2.7 2.7 1.1-2.7 1.1-1.1 2.7-1.1-2.7-2.7-1.1 2.7-1.1z" fill="#fdba74"/><g class="sp-bot-body"><g class="sp-bot-pos" transform="translate(34.4 31.4) scale(0.76)"><g class="sp-arm-wave"><circle class="sp-arm-pivot-ref" cx="36.5" cy="91.5" r="0.5" fill="none" stroke="none"/><path d="M39.5 87.6c-7.5 1.1-14.2-2.0-17.5-8.0l-5.6 3.1c4.2 8.2 11.8 12.6 23.1 12.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><g transform="translate(17 73)"><ellipse cx="1.8" cy="5.2" rx="5.2" ry="4.7" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2"/><rect x="-6.2" y="-2.2" width="2.9" height="7.2" rx="1.45" transform="rotate(-30 -4.8 1)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="-2.1" y="-5.2" width="2.8" height="7.8" rx="1.4" transform="rotate(-10 -0.7 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="1.7" y="-5.4" width="2.8" height="8" rx="1.4" transform="rotate(8 3.1 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="5.3" y="-3.3" width="2.7" height="7" rx="1.35" transform="rotate(26 6.6 0)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/></g></g><path d="M86 86.5c7.2 2.2 11.8 8 11.8 14.5a4.2 4.2 0 0 1-8.2 1c-.4-3.8-2.2-6.8-5.4-8.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2"/><path d="M40 82h40a10 10 0 0 1 10 10v13a5 5 0 0 1-5 5H35a5 5 0 0 1-5-5V92a10 10 0 0 1 10-10z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/><path class="sp-v-slate" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#64748b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path class="sp-v-orange" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#f97316" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path class="sp-v-error" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#8b5cf6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="49" y="79" width="22" height="4.5" rx="2.2" fill="#334155"/><line x1="30" y1="36" x2="30" y2="51" stroke="#cbd5e1" stroke-width="2.8" stroke-linecap="round"/><circle class="sp-antenna-tip" cx="30" cy="34" r="3.4" fill="#94a3b8" stroke="#1e293b" stroke-width="1.5"/><rect x="26.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="86.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="33" y="40" width="54" height="40" rx="16.5" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.5"/><rect x="40" y="46.5" width="40" height="27" rx="10.5" fill="#141923"/><path d="M46 50.5h14" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-linecap="round"/><g class="sp-face-sleep"><path d="M48 58.5a3.8 3.8 0 0 0 7.4 0" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round"/><path d="M64.6 58.5a3.8 3.8 0 0 0 7.4 0" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round"/><path d="M56 64.8c2 1.8 6 1.8 8 0" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/></g><g class="sp-face-awake"><path d="M47.8 59a4 4 0 0 1 7.8 0" fill="none" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round"/><path d="M64.4 59a4 4 0 0 1 7.8 0" fill="none" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round"/><path d="M54.8 64.2c2 3.4 8.4 3.4 10.4 0" fill="none" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/></g><g class="sp-face-ready"><ellipse cx="47.2" cy="64.5" rx="3.5" ry="1.9" fill="#fb923c" opacity="0.55"/><ellipse cx="72.8" cy="64.5" rx="3.5" ry="1.9" fill="#fb923c" opacity="0.55"/><path d="M47.5 58.6a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="#fb923c" stroke-width="3.1" stroke-linecap="round"/><path d="M64.3 58.6a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="#fb923c" stroke-width="3.1" stroke-linecap="round"/><path d="M54 62.6h12a6 6 0 0 1-12 0z" fill="#fb923c"/></g><g class="sp-face-error"><path d="M47 59.8a4.6 4.4 0 0 0 9.2 0z" fill="#93c5fd"/><path d="M46.4 56.8c2.4-1.8 5.2-2.6 8.3-2.1" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/><path d="M63.8 59.8a4.6 4.4 0 0 0 9.2 0z" fill="#93c5fd"/><path d="M73.6 56.8c-2.4-1.8-5.2-2.6-8.3-2.1" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/><path d="M55.8 67.4c2.1-2.5 6.3-2.5 8.4 0" fill="none" stroke="#93c5fd" stroke-width="2.3" stroke-linecap="round"/></g><g class="mascot-hat"><path d="M36 39C40.5 21 63 13 84 21.5c4.5 1.8 7.5 6.8 9.2 13l-7.2 2.2c-2.2-5-5-7.4-8.8-7.7-8.4-.7-14 3.4-18.8 10z" fill="url(#vbHatS)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><path d="M33 40.5c13.5-8 38.5-8.5 53.5-1.2 2.2 1.1 1.2 6.6-2 6.6-14.2-5.6-35.2-5-48.8 1.5-3.4 1.5-5-4.7-2.7-6.9z" fill="#ffffff" stroke="#1e293b" stroke-width="2.1" stroke-linejoin="round"/><circle cx="91.5" cy="38.5" r="5.3" fill="#ffffff" stroke="#1e293b" stroke-width="2"/></g></g></g></svg>
+        <svg class="velora-splash-svg" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="vbBodyS" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#d8e1ee"/></linearGradient><linearGradient id="vbHatS" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fb7185"/><stop offset="45%" stop-color="#ef4444"/><stop offset="100%" stop-color="#b91c1c"/></linearGradient><radialGradient id="vbAuraS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#f97316" stop-opacity="0.45"/><stop offset="65%" stop-color="#f97316" stop-opacity="0.12"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient><radialGradient id="vbErrAuraS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ef4444" stop-opacity="0.34"/><stop offset="68%" stop-color="#ef4444" stop-opacity="0.11"/><stop offset="100%" stop-color="#ef4444" stop-opacity="0"/></radialGradient><radialGradient id="vbFlashS" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff7ed" stop-opacity="0.95"/><stop offset="45%" stop-color="#fb923c" stop-opacity="0.55"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></radialGradient></defs><circle class="sp-ready-aura" cx="80" cy="80" r="64" fill="url(#vbAuraS)"/><circle class="sp-err-aura" cx="80" cy="80" r="66" fill="url(#vbErrAuraS)"/><circle class="sp-impact-flash" cx="80" cy="80" r="58" fill="url(#vbFlashS)"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="1.6"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#fb923c" stroke-width="1.3"/><circle class="sp-sonar-ring" cx="80" cy="80" r="52" fill="none" stroke="#fdba74" stroke-width="1.0"/><circle class="sp-impact-ring" cx="80" cy="80" r="52" fill="none" stroke="#fb923c" stroke-width="3.2"/><g class="sp-impact-rays"><g transform="rotate(0 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(45 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(90 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(135 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(180 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(225 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(270 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g><g transform="rotate(315 80 80)"><line class="sp-impact-ray" x1="80" y1="22" x2="80" y2="11" stroke="#fb923c" stroke-width="2.4" stroke-linecap="round"/></g></g><circle class="sp-dash-ring" cx="80" cy="80" r="52" fill="none" stroke="var(--splash-ring-muted)" stroke-width="1.5" stroke-dasharray="4 4"/><g class="sp-orbit-comet"><circle class="sp-comet-arc" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="32 68" transform="rotate(-70 80 80)"/><circle class="sp-comet-arc-2" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="18 82" transform="rotate(120 80 80)"/></g><circle class="sp-ready-ring" pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" transform="rotate(-90 80 80)"/><g class="sp-err-ring"><circle pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#ef4444" stroke-width="7.2" stroke-linecap="round" opacity="0.24" stroke-dasharray="6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 16" transform="rotate(-61.2 80 80)"/><circle pathLength="100" cx="80" cy="80" r="52" fill="none" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 3.75 6 16" transform="rotate(-61.2 80 80)"/></g><g class="sp-err-wifi"><path d="M70.5 22.4a13.5 13.5 0 0 1 19 0" fill="none" stroke="#ef4444" stroke-width="2.1" stroke-linecap="round" opacity="0.5"/><path d="M73.5 25.5a9.2 9.2 0 0 1 13 0" fill="none" stroke="#f87171" stroke-width="2.1" stroke-linecap="round" opacity="0.78"/><path d="M76.6 28.5a4.8 4.8 0 0 1 6.8 0" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round"/><circle cx="80" cy="31.8" r="1.6" fill="#ef4444"/><line x1="71.2" y1="18.6" x2="85.2" y2="32.6" stroke="var(--mascot-splash-bg)" stroke-width="4.2" stroke-linecap="round"/><line x1="71.2" y1="18.6" x2="85.2" y2="32.6" stroke="#ef4444" stroke-width="2.3" stroke-linecap="round"/><path d="M88.5 24.4l4.5 7.7a.9.9 0 0 1-.8 1.35h-9a.9.9 0 0 1-.8-1.35l4.5-7.7a.9.9 0 0 1 1.6 0z" fill="#ef4444" stroke="var(--mascot-splash-bg)" stroke-width="1.2" stroke-linejoin="round"/><line x1="87.7" y1="27.4" x2="87.7" y2="29.9" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/><circle cx="87.7" cy="31.7" r="0.85" fill="#ffffff"/></g><g class="sp-signal-group" fill="none" stroke="#f97316" stroke-linecap="round"><path class="sp-sig-arc" d="M49 55a7 7 0 0 1 5-7" stroke-width="1.7"/><path class="sp-sig-arc" d="M45 55a11 11 0 0 1 8-11" stroke-width="1.4"/></g><path class="sp-sparkle" d="M46 53l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z" fill="#fbbf24"/><path class="sp-sparkle-2" d="M112 50l1.1 2.7 2.7 1.1-2.7 1.1-1.1 2.7-1.1-2.7-2.7-1.1 2.7-1.1z" fill="#fdba74"/><g class="sp-bot-body"><g class="sp-bot-pos" transform="translate(34.4 31.4) scale(0.76)"><path class="sp-arm-rest" d="M34 86.5c-7.2 2.2-11.8 8-11.8 14.5a4.2 4.2 0 0 0 8.2 1c.4-3.8 2.2-6.8 5.4-8.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2"/><g class="sp-arm-wave"><circle class="sp-arm-pivot-ref" cx="36.5" cy="91.5" r="0.5" fill="none" stroke="none"/><path d="M39.5 87.6c-7.5 1.1-14.2-2.0-17.5-8.0l-5.6 3.1c4.2 8.2 11.8 12.6 23.1 12.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><g transform="translate(17 73)"><ellipse cx="1.8" cy="5.2" rx="5.2" ry="4.7" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2"/><rect x="-6.2" y="-2.2" width="2.9" height="7.2" rx="1.45" transform="rotate(-30 -4.8 1)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="-2.1" y="-5.2" width="2.8" height="7.8" rx="1.4" transform="rotate(-10 -0.7 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="1.7" y="-5.4" width="2.8" height="8" rx="1.4" transform="rotate(8 3.1 -1.5)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/><rect x="5.3" y="-3.3" width="2.7" height="7" rx="1.35" transform="rotate(26 6.6 0)" fill="#ffffff" stroke="#1e293b" stroke-width="1.3"/></g></g><path d="M86 86.5c7.2 2.2 11.8 8 11.8 14.5a4.2 4.2 0 0 1-8.2 1c-.4-3.8-2.2-6.8-5.4-8.2z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.2"/><path d="M40 82h40a10 10 0 0 1 10 10v13a5 5 0 0 1-5 5H35a5 5 0 0 1-5-5V92a10 10 0 0 1 10-10z" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/><path class="sp-v-slate" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#64748b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><path class="sp-v-orange" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#f97316" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path class="sp-v-error" d="M52.5 91.5 60 103.5l7.5-12" fill="none" stroke="#8b5cf6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="49" y="79" width="22" height="4.5" rx="2.2" fill="#334155"/><line x1="30" y1="36" x2="30" y2="51" stroke="#cbd5e1" stroke-width="2.8" stroke-linecap="round"/><circle class="sp-antenna-tip" cx="30" cy="34" r="3.4" fill="#94a3b8" stroke="#1e293b" stroke-width="1.5"/><rect x="26.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="86.5" y="51" width="7" height="16" rx="3.5" fill="#94a3b8" stroke="#1e293b" stroke-width="2"/><rect x="33" y="40" width="54" height="40" rx="16.5" fill="url(#vbBodyS)" stroke="#1e293b" stroke-width="2.5"/><rect x="40" y="46.5" width="40" height="27" rx="10.5" fill="#141923"/><path d="M46 50.5h14" stroke="rgba(255,255,255,0.16)" stroke-width="2" stroke-linecap="round"/><g class="sp-face-sleep"><path d="M48 58.5a3.8 3.8 0 0 0 7.4 0" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round"/><path d="M64.6 58.5a3.8 3.8 0 0 0 7.4 0" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round"/><path d="M56 64.8c2 1.8 6 1.8 8 0" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/></g><g class="sp-face-awake"><path d="M47.8 59a4 4 0 0 1 7.8 0" fill="none" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round"/><path d="M64.4 59a4 4 0 0 1 7.8 0" fill="none" stroke="#e2e8f0" stroke-width="2.8" stroke-linecap="round"/><path d="M54.8 64.2c2 3.4 8.4 3.4 10.4 0" fill="none" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/></g><g class="sp-face-ready"><ellipse cx="47.2" cy="64.5" rx="3.5" ry="1.9" fill="#fb923c" opacity="0.55"/><ellipse cx="72.8" cy="64.5" rx="3.5" ry="1.9" fill="#fb923c" opacity="0.55"/><path d="M47.5 58.6a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="#fb923c" stroke-width="3.1" stroke-linecap="round"/><path d="M64.3 58.6a4.2 4.2 0 0 1 8.2 0" fill="none" stroke="#fb923c" stroke-width="3.1" stroke-linecap="round"/><path d="M54 62.6h12a6 6 0 0 1-12 0z" fill="#fb923c"/></g><g class="sp-face-error"><path d="M47 59.8a4.6 4.4 0 0 0 9.2 0z" fill="#93c5fd"/><path d="M46.4 56.8c2.4-1.8 5.2-2.6 8.3-2.1" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/><path d="M63.8 59.8a4.6 4.4 0 0 0 9.2 0z" fill="#93c5fd"/><path d="M73.6 56.8c-2.4-1.8-5.2-2.6-8.3-2.1" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/><path d="M55.8 67.4c2.1-2.5 6.3-2.5 8.4 0" fill="none" stroke="#93c5fd" stroke-width="2.3" stroke-linecap="round"/></g><g class="mascot-hat"><path d="M36 39C40.5 21 63 13 84 21.5c4.5 1.8 7.5 6.8 9.2 13l-7.2 2.2c-2.2-5-5-7.4-8.8-7.7-8.4-.7-14 3.4-18.8 10z" fill="url(#vbHatS)" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/><path d="M33 40.5c13.5-8 38.5-8.5 53.5-1.2 2.2 1.1 1.2 6.6-2 6.6-14.2-5.6-35.2-5-48.8 1.5-3.4 1.5-5-4.7-2.7-6.9z" fill="#ffffff" stroke="#1e293b" stroke-width="2.1" stroke-linejoin="round"/><circle cx="91.5" cy="38.5" r="5.3" fill="#ffffff" stroke="#1e293b" stroke-width="2"/></g></g></g></svg>
       </div>
       <div class="splash-title" id="splashTitle">{{ if .subTitle }}{{ .subTitle }}{{ else }}VeloraSub{{ end }}</div>
       <div class="splash-sub">
@@ -4297,6 +4565,24 @@
       {{ end }}
     </div>
 
+    <!-- Dedicated Renew Subscription Bar (Completely separate from Support) -->
+    <section class="renew-bar" id="renewSubSection" aria-label="Renew subscription">
+      <div class="renew-bar-main">
+        <span class="renew-bar-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        </span>
+        <div class="renew-bar-copy">
+          <h2 class="renew-bar-title" id="lblRenewBarTitle">تمدید اشتراک</h2>
+          <p class="renew-bar-sub" id="lblRenewBarSub">تمدید سریع و خودکار از طریق ربات تلگرام</p>
+        </div>
+      </div>
+      <span id="renewBotRawSource" style="display:none !important;" aria-hidden="true"></span>
+      <a href="#renew" target="_blank" rel="noopener" class="renew-bar-btn" id="renewSubLink">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        <span id="lblRenewBarBtn">تمدید اشتراک</span>
+      </a>
+    </section>
+
     <!-- Gaming DNS & DoH Card (Exact signature preserved for render_dns_configs.py) -->
     <section class="gaming-dns-card" id="gamingDnsCard" aria-label="Gaming DNS">
       <div class="dns-card-header">
@@ -4331,8 +4617,10 @@
     <!-- Servers List Section -->
     <section class="links-section" aria-label="Servers">
       <div class="section-header">
-        <button class="section-title" id="serversToggle" type="button" aria-expanded="false" aria-controls="linksContainer">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+        <button class="section-title" id="serversToggle" type="button" aria-expanded="false" aria-controls="serversCollapse">
+          <span class="servers-icon-box" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+          </span>
           <span class="servers-toggle-copy">
             <span class="servers-toggle-heading">
               <span class="section-title-text" id="lblServersTitle">سرورها</span>
@@ -4340,8 +4628,11 @@
             </span>
             <span class="servers-toggle-hint" id="lblServersHint">برای دیدن سرورها بزنید</span>
           </span>
-          <svg class="icon icon-sm servers-chevron" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          <span class="servers-chevron-box" aria-hidden="true">
+            <svg class="icon icon-sm servers-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+          </span>
         </button>
+        <span class="servers-header-divider" aria-hidden="true"></span>
         <button class="copy-all-btn" id="copyAllBtn" type="button" onclick="copyAllLinks()">
           <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           <span class="copy-all-text" id="lblCopyAll">کپی همه</span>
@@ -4352,7 +4643,7 @@
       <div class="servers-filter-bar is-hidden-few" id="serversFilterBar">
         <div class="servers-search-wrap">
           <svg class="icon icon-sm servers-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" class="servers-search-input" id="serverSearchInput" placeholder="جستجوی سرور، پروتکل یا کشور..." autocomplete="off" spellcheck="false" aria-label="Search servers" />
+          <input type="text" inputmode="search" enterkeyhint="search" class="servers-search-input" id="serverSearchInput" placeholder="جستجوی سرور، پروتکل یا کشور..." autocomplete="off" spellcheck="false" aria-label="Search servers" />
           <button type="button" class="servers-search-clear" id="serverSearchClear" aria-label="Clear search" style="display:none;">
             <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
@@ -5084,6 +5375,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           announce_badge: 'Notice',
           announce_close: 'Dismiss announcement',
           alert_renew: 'Renew plan',
+          renew_bar_title: 'Renew subscription',
+          renew_bar_sub: 'Fast automatic renewal via Telegram bot',
+          renew_bar_btn: 'Renew plan',
           alert_low_vol: 'Only {vol} left ({pct}%)',
           alert_low_days: 'Expires in {days}',
           alert_low_both: 'Low data ({vol}) and expires in {days}',
@@ -5220,6 +5514,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           announce_badge: 'مهم',
           announce_close: 'بستن اعلان',
           alert_renew: 'تمدید اشتراک',
+          renew_bar_title: 'تمدید اشتراک',
+          renew_bar_sub: 'تمدید سریع و خودکار از طریق ربات تلگرام',
+          renew_bar_btn: 'تمدید اشتراک',
           alert_low_vol: 'تنها {vol} ({pct}٪) از حجم باقی مانده',
           alert_low_days: 'کمتر از {days} تا پایان اعتبار',
           alert_low_both: 'حجم ({vol}) و اعتبار ({days}) رو به اتمام است',
@@ -6249,15 +6546,103 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
       }
 
-      // Renew Deep Link
-      (function initRenew() {
-        if (isRawTemplatePreview) return;
-        var btn = document.getElementById('subAlertRenewBtn');
-        if (!btn) return;
-        var sup = (btn.getAttribute('data-support-url') || '').trim();
-        if (!sup || sup.indexOf('{' + '{') !== -1) { btn.style.display = 'none'; return; }
-        btn.setAttribute('href', sup);
-      })();
+      // Smart Telegram Renew Deep Link (Direct <=64 chars or Base64URL without '=')
+      var subRenewBotOverride = '';
+      function toBase64UrlNoPad(str) {
+        var bytes;
+        if (typeof TextEncoder !== 'undefined') {
+          bytes = new TextEncoder().encode(String(str));
+        } else {
+          var utf8 = unescape(encodeURIComponent(String(str)));
+          bytes = new Uint8Array(utf8.length);
+          for (var k = 0; k < utf8.length; k++) bytes[k] = utf8.charCodeAt(k);
+        }
+        var bin = '';
+        for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function normalizeBotUsername(raw) {
+        var val = String(raw || '').trim();
+        if (!val || val.indexOf('{' + '{') !== -1) return '';
+        val = val.replace(/^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me)\//i, '').split(/[/?#]/)[0].replace(/^@/, '').trim();
+        if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(val)) return '';
+        return val;
+      }
+
+      function extractBotUsernameFromSupportUrl(rawUrl) {
+        var val = String(rawUrl || '').trim();
+        if (!val || val.indexOf('{' + '{') !== -1) return '';
+        var m = val.match(/^https?:\/\/(?:www\.)?(?:t\.me|telegram\.me)\/([A-Za-z][A-Za-z0-9_]{4,31})(?:[/?#]|$)/i);
+        if (!m) return '';
+        var cand = m[1];
+        if (!/bot$/i.test(cand)) return '';
+        return cand;
+      }
+
+      function buildTelegramRenewUrl(botUsername, rawSubId) {
+        var bot = normalizeBotUsername(botUsername);
+        if (!bot) return '';
+        var id = String(rawSubId || '').trim();
+        if (!id || id.indexOf('{' + '{') !== -1) return '';
+        var directPayload = 'renew_' + id;
+        if (/^[A-Za-z0-9_-]+$/.test(id) && directPayload.length <= 64) {
+          return 'https://t.me/' + bot + '?start=' + directPayload;
+        }
+        return 'https://t.me/' + bot + '?start=renew_b64_' + toBase64UrlNoPad(id);
+      }
+      window.buildTelegramRenewUrl = buildTelegramRenewUrl;
+
+      function resolveRenewBotUsername() {
+        if (subRenewBotOverride) {
+          var ov = normalizeBotUsername(subRenewBotOverride);
+          if (ov) return ov;
+        }
+        var rawSrc = document.getElementById('renewBotRawSource');
+        if (rawSrc) {
+          var fromSlot = normalizeBotUsername(rawSrc.textContent);
+          if (fromSlot) return fromSlot;
+        }
+        var alertBtn = document.getElementById('subAlertRenewBtn');
+        var supUrl = alertBtn ? (alertBtn.getAttribute('data-support-url') || '').trim() : '';
+        if (!supUrl) {
+          var supEl = document.getElementById('supportLink');
+          supUrl = supEl ? (supEl.getAttribute('href') || '').trim() : '';
+        }
+        var fromSup = extractBotUsernameFromSupportUrl(supUrl);
+        if (fromSup) return fromSup;
+        if (isRawTemplatePreview) return 'demo_sub_bot';
+        return '';
+      }
+
+      function refreshRenewLinks() {
+        var currentSubId = isRawTemplatePreview ? 'demo-vip-8492' : '{{ .sId }}';
+        var bot = resolveRenewBotUsername();
+        var renewUrl = bot ? buildTelegramRenewUrl(bot, currentSubId) : '';
+        var section = document.getElementById('renewSubSection');
+        var linkEl = document.getElementById('renewSubLink');
+        if (section && linkEl) {
+          if (renewUrl) {
+            linkEl.setAttribute('href', renewUrl);
+            section.classList.add('is-visible');
+          } else {
+            linkEl.setAttribute('href', '#renew');
+            section.classList.remove('is-visible');
+          }
+        }
+        var alertBtn = document.getElementById('subAlertRenewBtn');
+        if (alertBtn) {
+          if (renewUrl) {
+            alertBtn.setAttribute('href', renewUrl);
+            alertBtn.style.display = '';
+          } else if (!isRawTemplatePreview) {
+            var sup = (alertBtn.getAttribute('data-support-url') || '').trim();
+            if (!sup || sup.indexOf('{' + '{') !== -1) alertBtn.style.display = 'none';
+            else { alertBtn.setAttribute('href', sup); alertBtn.style.display = ''; }
+          }
+        }
+      }
+      refreshRenewLinks();
 
       // ============================================================
       // APPLY LANGUAGE
@@ -6359,6 +6744,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           lblAnnounceTitle: t.announce_title,
           lblAnnounceBadge: t.announce_badge,
           lblAlertRenew: t.alert_renew,
+          lblRenewBarTitle: t.renew_bar_title,
+          lblRenewBarSub: t.renew_bar_sub,
+          lblRenewBarBtn: t.renew_bar_btn,
           lblConnectModalTitle: t.connect_modal_title,
           lblConnectModalSub: t.connect_modal_sub,
           lblConnectModalClose: t.close,
@@ -6384,9 +6772,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
         var sHint = document.getElementById('lblServersHint');
         if (sHint) {
-          var sMod = document.getElementById('serversModal');
-          var exp = window.innerWidth <= 768
-            ? !!(sMod && sMod.classList.contains('active'))
+          var sBtn = document.getElementById('serversToggle');
+          var exp = sBtn
+            ? sBtn.getAttribute('aria-expanded') === 'true'
             : !!(document.querySelector('.links-section') && document.querySelector('.links-section').classList.contains('is-expanded'));
           sHint.textContent = exp ? t.hide_servers : t.view_servers;
         }
@@ -6427,7 +6815,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
       }
 
-      // Servers expand/collapse (interruptible GSAP accordion + chevron spring + row stagger)
+      // Servers expand/collapse (unified downward accordion on Mobile & Desktop — interruptible 60fps GSAP)
       var serversSection = document.querySelector('.links-section');
       var serversToggle = document.getElementById('serversToggle');
       var serversCollapse = document.getElementById('serversCollapse');
@@ -6441,11 +6829,13 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           motionCtx.serversTween.kill();
           motionCtx.serversTween = null;
         }
+        serversCollapse.style.overflow = 'hidden';
         if (!window.gsap || prefersReducedMotion || instant) {
           serversSection.classList.toggle('is-expanded', exp);
           serversCollapse.style.display = exp ? 'block' : 'none';
           serversCollapse.style.height = exp ? 'auto' : '0px';
           serversCollapse.style.opacity = exp ? '1' : '0';
+          serversCollapse.style.overflow = 'hidden';
           if (serversChevron) serversChevron.style.transform = exp ? 'rotate(180deg)' : 'rotate(0deg)';
           return;
         }
@@ -6457,19 +6847,21 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           var targetH = serversCollapse.scrollHeight;
           serversCollapse.style.height = startH + 'px';
           var rows = serversCollapse.querySelectorAll('.link-item:not(.is-filtered-out)');
+          var rowStagger = rows.length > 0 ? Math.min(0.022, 0.16 / rows.length) : 0.02;
           var tl = window.gsap.timeline({
             onComplete: function() {
               serversCollapse.style.height = 'auto';
+              serversCollapse.style.overflow = 'hidden';
               motionCtx.serversTween = null;
             }
           });
-          tl.to(serversCollapse, { height: targetH, opacity: 1, duration: 0.34, ease: 'power3.out' }, 0);
-          if (serversChevron) tl.to(serversChevron, { rotation: 180, duration: 0.36, ease: 'back.out(1.6)' }, 0);
+          tl.to(serversCollapse, { height: targetH, opacity: 1, duration: 0.32, ease: 'power3.out' }, 0);
+          if (serversChevron) tl.to(serversChevron, { rotation: 180, duration: 0.34, ease: 'back.out(1.4)' }, 0);
           if (rows.length) {
             tl.fromTo(rows,
-              { y: 8, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.28, ease: 'power3.out', stagger: 0.024, clearProps: 'transform,opacity' },
-              0.04
+              { y: 6, opacity: 0 },
+              { y: 0, opacity: 1, duration: 0.24, ease: 'power3.out', stagger: rowStagger, clearProps: 'transform,opacity' },
+              0.03
             );
           }
           motionCtx.serversTween = tl;
@@ -6481,21 +6873,18 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
               serversSection.classList.remove('is-expanded');
               serversCollapse.style.display = 'none';
               serversCollapse.style.height = '0px';
+              serversCollapse.style.overflow = 'hidden';
               motionCtx.serversTween = null;
             }
           });
-          tlC.to(serversCollapse, { height: 0, opacity: 0, duration: 0.24, ease: 'power3.out' }, 0);
-          if (serversChevron) tlC.to(serversChevron, { rotation: 0, duration: 0.26, ease: 'power3.out' }, 0);
+          tlC.to(serversCollapse, { height: 0, opacity: 0, duration: 0.22, ease: 'power3.out' }, 0);
+          if (serversChevron) tlC.to(serversChevron, { rotation: 0, duration: 0.24, ease: 'power3.out' }, 0);
           motionCtx.serversTween = tlC;
         }
       }
       if (serversSection && serversToggle) {
-        if (window.innerWidth > 768 && serversSection.classList.contains('is-expanded')) setServersExpanded(true, true);
+        if (serversSection.classList.contains('is-expanded')) setServersExpanded(true, true);
         serversToggle.addEventListener('click', function() {
-          if (window.innerWidth <= 768 && typeof window.openServersModal === 'function') {
-            window.openServersModal();
-            return;
-          }
           var isCurrentlyOpen = serversToggle.getAttribute('aria-expanded') === 'true';
           setServersExpanded(!isCurrentlyOpen, false);
         });
@@ -6810,6 +7199,21 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         var sheet = getModalSheetEl(m);
         if (window.gsap && sheet) window.gsap.killTweensOf([m, sheet]);
         clearModalInlineMotion(m, sheet);
+        if (id === 'gamingDnsModal') {
+          if (m._dnsOpenTimer) {
+            clearTimeout(m._dnsOpenTimer);
+            m._dnsOpenTimer = 0;
+          }
+          if (!prefersReducedMotion) {
+            m.classList.add('is-opening');
+            m._dnsOpenTimer = setTimeout(function() {
+              m._dnsOpenTimer = 0;
+              m.classList.remove('is-opening');
+            }, 340);
+          } else {
+            m.classList.remove('is-opening');
+          }
+        }
         lockBackgroundScroll();
         void m.offsetHeight;
         m.classList.add('active');
@@ -6840,6 +7244,11 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
         function finalizeClose() {
           m._closeTimer = 0;
+          if (m._dnsOpenTimer) {
+            clearTimeout(m._dnsOpenTimer);
+            m._dnsOpenTimer = 0;
+          }
+          m.classList.remove('is-opening');
           delete m.dataset.closing;
           m.classList.remove('active');
           clearModalInlineMotion(m, sheet);
@@ -7843,6 +8252,13 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
               }
             }
           }
+          if (typeof data.renew_bot === 'string') {
+            var liveBot = normalizeBotUsername(data.renew_bot);
+            if (liveBot !== subRenewBotOverride) {
+              subRenewBotOverride = liveBot;
+              refreshRenewLinks();
+            }
+          }
           if (!gamingDnsState.detectedIp && gamingDnsState.ipv6Client && forceRefresh) {
             setDnsModalFeedback('error', currentLang === 'fa' ? 'اتصال شما با IPv6 است؛ از اینترنت IPv4 استفاده کنید.' : 'Your connection uses IPv6; please switch to IPv4.');
           }
@@ -8189,16 +8605,43 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
         window.syncDnsMobileTabsIndicator(!!instant);
         const bodyEl = document.getElementById('dnsModalBody');
-        if (bodyEl) bodyEl.scrollTop = 0;
+        if (bodyEl) {
+          bodyEl.scrollTop = 0;
+          if (bodyEl._animTimer) {
+            clearTimeout(bodyEl._animTimer);
+            bodyEl._animTimer = 0;
+          }
+        }
         if (window.gsap && !prefersReducedMotion && !instant) {
           const shown = modalEl.querySelectorAll('.dns-box[data-dns-tab="' + valid + '"], .dns-guide-tip[data-dns-tab="' + valid + '"]');
           if (shown.length) {
+            if (bodyEl) bodyEl.classList.add('is-animating');
+            const clearAnimating = function() {
+              if (!bodyEl) return;
+              if (bodyEl._animTimer) { clearTimeout(bodyEl._animTimer); bodyEl._animTimer = 0; }
+              bodyEl.classList.remove('is-animating');
+            };
+            if (bodyEl) bodyEl._animTimer = setTimeout(clearAnimating, 300);
             window.gsap.fromTo(
               shown,
-              { y: 6, opacity: 0 },
-              { y: 0, opacity: 1, duration: 0.22, ease: 'power3.out', stagger: 0.028, overwrite: 'auto', clearProps: 'transform,opacity' }
+              { y: 4, opacity: 0 },
+              {
+                y: 0,
+                opacity: 1,
+                duration: 0.20,
+                ease: 'power3.out',
+                stagger: 0.022,
+                overwrite: 'auto',
+                clearProps: 'transform,opacity',
+                onComplete: clearAnimating,
+                onInterrupt: clearAnimating
+              }
             );
+          } else if (bodyEl) {
+            bodyEl.classList.remove('is-animating');
           }
+        } else if (bodyEl) {
+          bodyEl.classList.remove('is-animating');
         }
       };
 
@@ -8276,7 +8719,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         splashEl.classList.add('is-done');
         splashEl.setAttribute('aria-hidden', 'true');
         if (window.gsap && !prefersReducedMotion) {
-          const cards = document.querySelectorAll('.topbar, .announce-card, .metrics-panel, .workspace-grid, .gaming-dns-card, .links-section, .sub-footer');
+          const cards = document.querySelectorAll('.topbar, .announce-card, .metrics-panel, .workspace-grid, .renew-bar.is-visible, .gaming-dns-card, .links-section, .sub-footer');
           const pBar = document.getElementById('progressBar');
           const targetBarW = pBar ? pBar.style.width : '';
           window.gsap.timeline({
@@ -8305,6 +8748,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
       const spNodes = splashEl ? {
         botBody: splashEl.querySelector('.sp-bot-body'),
+        armRest: splashEl.querySelector('.sp-arm-rest'),
         armWave: splashEl.querySelector('.sp-arm-wave'),
         faceSleep: splashEl.querySelector('.sp-face-sleep'),
         faceAwake: splashEl.querySelector('.sp-face-awake'),
@@ -8346,8 +8790,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
         if (!window.gsap || prefersReducedMotion || !spNodes) {
           if (spNodes) {
-            [spNodes.faceSleep, spNodes.faceAwake, spNodes.faceReady, spNodes.vSlate, spNodes.vOrange, spNodes.dashRing, spNodes.orbitComet, spNodes.readyRing, spNodes.readyAura].forEach(function(n) { if (n) n.style.opacity = '0'; });
-            [spNodes.faceError, spNodes.vError, spNodes.errRing, spNodes.errAura, spNodes.errWifi].forEach(function(n) { if (n) n.style.opacity = '1'; });
+            [spNodes.faceSleep, spNodes.faceAwake, spNodes.faceReady, spNodes.armWave, spNodes.vSlate, spNodes.vOrange, spNodes.dashRing, spNodes.orbitComet, spNodes.readyRing, spNodes.readyAura].forEach(function(n) { if (n) n.style.opacity = '0'; });
+            [spNodes.faceError, spNodes.armRest, spNodes.vError, spNodes.errRing, spNodes.errAura, spNodes.errWifi].forEach(function(n) { if (n) n.style.opacity = '1'; });
           }
           return;
         }
@@ -8360,7 +8804,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           .to(spNodes.vError, { opacity: 1, duration: 0.22, ease: 'power2.out' }, 0.08)
           .to(spNodes.faceError, { opacity: 1, duration: 0.20, ease: 'power2.out' }, 0.08)
           .to(spNodes.antTip, { fill: '#94a3b8', duration: 0.20, ease: 'power2.out' }, 0.06)
-          .to(spNodes.armWave, { rotation: -26, duration: 0.36, ease: 'power3.out', svgOrigin: '36.5 91.5' }, 0.04)
+          .to(spNodes.armWave, { rotation: -46, opacity: 0, duration: 0.22, ease: 'power3.out', svgOrigin: '36.5 91.5' }, 0.02)
+          .to(spNodes.armRest, { rotation: 0, opacity: 1, duration: 0.22, ease: 'power3.out', svgOrigin: '34 88' }, 0.10)
           .fromTo(spNodes.errAura, { scale: 0.78, opacity: 0, svgOrigin: '80 80' }, { scale: 1.0, opacity: 0.92, duration: 0.38, ease: 'power3.out', svgOrigin: '80 80' }, 0.06)
           .fromTo(spNodes.errRing, { scale: 0.90, opacity: 0, svgOrigin: '80 80' }, { scale: 1.0, opacity: 1, duration: 0.34, ease: 'back.out(1.6)', svgOrigin: '80 80' }, 0.06)
           .fromTo(spNodes.errWifi, { y: -6, scale: 0.78, opacity: 0, svgOrigin: '80 26' }, { y: 0, scale: 1, opacity: 1, duration: 0.32, ease: 'back.out(2.0)', svgOrigin: '80 26' }, 0.10)
@@ -8466,12 +8911,13 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
         if (window.gsap && !prefersReducedMotion && spNodes) {
           const g = window.gsap;
-          // Frame 0 strict initial GPU state (shoulder-pivoted arm via svgOrigin 36.5 91.5)
+          // Frame 0 strict initial GPU state: eyes closed + arm resting down at side
           g.set([splashBarConfig, splashBarDns], { scaleX: 0 });
           g.set(spNodes.faceSleep, { opacity: 1 });
           g.set([spNodes.faceAwake, spNodes.faceReady, spNodes.faceError, spNodes.vOrange, spNodes.vError], { opacity: 0 });
           g.set(spNodes.vSlate, { opacity: 1 });
-          g.set(spNodes.armWave, { rotation: -20, svgOrigin: '36.5 91.5' });
+          g.set(spNodes.armRest, { opacity: 1, rotation: 0, svgOrigin: '34 88' });
+          g.set(spNodes.armWave, { opacity: 0, rotation: -52, svgOrigin: '36.5 91.5' });
           g.set(spNodes.botBody, { scale: 0.96, x: 0, y: 2, svgOrigin: '80 80' });
           g.set(spNodes.dashRing, { opacity: 1, rotation: 0, svgOrigin: '80 80' });
           g.set(spNodes.orbitComet, { opacity: 0, rotation: -35, svgOrigin: '80 80' });
@@ -8504,12 +8950,14 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           connectTl
             .to(splashBarConfig, { scaleX: 1, duration: 0.58, ease: 'expo.out' }, 0.04)
             .to(splashBarDns, { scaleX: 0.76, duration: 0.68, ease: 'expo.out' }, 0.10)
-            .to(spNodes.faceSleep, { opacity: 0, duration: 0.04, ease: 'power2.out' }, 0.12)
-            .to(spNodes.faceAwake, { opacity: 1, duration: 0.14, ease: 'power2.out' }, 0.16)
-            .to(spNodes.botBody, { scale: 1.0, y: -2, duration: 0.34, ease: 'back.out(1.7)', svgOrigin: '80 80' }, 0.14)
-            .to(spNodes.armWave, { rotation: 16, duration: 0.26, ease: 'back.out(1.8)', svgOrigin: '36.5 91.5' }, 0.16)
-            .to(spNodes.armWave, { rotation: -6, duration: 0.18, ease: 'sine.inOut', svgOrigin: '36.5 91.5' }, 0.42)
-            .to(spNodes.armWave, { rotation: 18, duration: 0.18, ease: 'sine.inOut', svgOrigin: '36.5 91.5' }, 0.60)
+            .to(spNodes.faceSleep, { opacity: 0, duration: 0.04, ease: 'power2.out' }, 0.14)
+            .to(spNodes.faceAwake, { opacity: 1, duration: 0.14, ease: 'power2.out' }, 0.18)
+            .to(spNodes.botBody, { scale: 1.0, y: -2, duration: 0.34, ease: 'back.out(1.7)', svgOrigin: '80 80' }, 0.16)
+            .to(spNodes.armRest, { rotation: 16, opacity: 0, duration: 0.11, ease: 'power2.out', svgOrigin: '34 88' }, 0.18)
+            .to(spNodes.armWave, { opacity: 1, duration: 0.10, ease: 'power2.out' }, 0.21)
+            .to(spNodes.armWave, { rotation: 16, duration: 0.26, ease: 'back.out(1.7)', svgOrigin: '36.5 91.5' }, 0.20)
+            .to(spNodes.armWave, { rotation: -6, duration: 0.18, ease: 'sine.inOut', svgOrigin: '36.5 91.5' }, 0.46)
+            .to(spNodes.armWave, { rotation: 18, duration: 0.18, ease: 'sine.inOut', svgOrigin: '36.5 91.5' }, 0.64)
             .to(spNodes.orbitComet, { opacity: 1, rotation: 210, duration: 0.62, ease: 'power2.inOut', svgOrigin: '80 80' }, 0.16)
             .to(spNodes.sigArcs, { opacity: 0.9, scale: 1.08, duration: 0.24, ease: 'power2.out', stagger: 0.08 }, 0.22)
             .to(spNodes.sigArcs, { opacity: 0, scale: 1.24, duration: 0.22, ease: 'power2.out', stagger: 0.06 }, 0.44)
