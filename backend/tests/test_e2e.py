@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 11, 2), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 11, 3), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1700,6 +1700,13 @@ def run_tests() -> None:
             import inspect as _inspect
             assert "<redacted>" in _inspect.getsource(foreign_dns_api.ForeignAPIHandler.log_message)
             assert "<redacted>" in _inspect.getsource(iran_dns_agent.IranAgentHandler.log_message)
+
+            # 15d. Prevent duplicate logrotate entry with /etc/logrotate.d/nginx
+            install_txt = (REPO_ROOT / "install.sh").read_text(encoding="utf-8")
+            assert "configure_sni_logrotate()" in install_txt
+            assert "rm -f /etc/logrotate.d/gaming-dns-sni" in install_txt
+            assert install_txt.count('configure_sni_logrotate "') >= 2
+            assert "/var/log/nginx/sni-usage.log {" not in install_txt
 
             # 16. Offline SNI short-circuit & remote :53 firewall-aware report rendering
             _rep_off = {

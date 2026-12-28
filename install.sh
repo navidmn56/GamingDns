@@ -1348,6 +1348,55 @@ PYEOF
   fi
 }
 
+resolve_nginx_user() {
+  python3 - <<'PYEOF'
+import pwd
+for name in ("www-data", "nginx", "nobody"):
+    try:
+        pwd.getpwnam(name)
+        print(name)
+        break
+    except KeyError:
+        continue
+PYEOF
+}
+
+configure_sni_logrotate() {
+  local nginx_user="${1:-www-data}"
+  local usage_log="${2:-/var/log/nginx/sni-usage.log}"
+  if [[ -f /etc/logrotate.d/nginx ]] && grep -Eq "^[[:space:]]*/var/log/nginx/(\*|sni-usage)\.log([[:space:]]|\{|$)" /etc/logrotate.d/nginx; then
+    if [[ -f /etc/logrotate.d/gaming-dns-sni ]]; then
+      rm -f /etc/logrotate.d/gaming-dns-sni
+      log_event "INFO" "LOGROTATE_DEDUP" "Removed duplicate /etc/logrotate.d/gaming-dns-sni (already covered by /etc/logrotate.d/nginx)."
+    fi
+    return 0
+  fi
+  if [[ "${usage_log}" == /var/log/nginx/* ]]; then
+    if grep -Eqs --exclude='gaming-dns-sni' "^[[:space:]]*/var/log/nginx/(\*|sni-usage)\.log([[:space:]]|\{|$)" /etc/logrotate.d/* 2>/dev/null; then
+      if [[ -f /etc/logrotate.d/gaming-dns-sni ]]; then
+        rm -f /etc/logrotate.d/gaming-dns-sni
+        log_event "INFO" "LOGROTATE_DEDUP" "Removed duplicate /etc/logrotate.d/gaming-dns-sni (already covered by existing logrotate rule)."
+      fi
+      return 0
+    fi
+  fi
+  cat > /etc/logrotate.d/gaming-dns-sni <<EOF
+${usage_log} {
+    daily
+    missingok
+    rotate 7
+    compress
+    delaycompress
+    notifempty
+    create 0640 ${nginx_user} adm
+    sharedscripts
+    postrotate
+        [ -s /run/nginx.pid ] && kill -USR1 "\$(cat /run/nginx.pid)" 2>/dev/null || true
+    endscript
+}
+EOF
+}
+
 setup_sni() {
   local repo_dir="$1"
   local token="${2:-}"
@@ -1452,32 +1501,8 @@ PYEOF
   verify_service_active "nginx"
 
   local nginx_user="www-data"
-  nginx_user="$(python3 - <<'PYEOF'
-import pwd
-for name in ("www-data", "nginx", "nobody"):
-    try:
-        pwd.getpwnam(name)
-        print(name)
-        break
-    except KeyError:
-        continue
-PYEOF
-)"
-  cat > /etc/logrotate.d/gaming-dns-sni <<EOF
-/var/log/nginx/sni-usage.log {
-    daily
-    missingok
-    rotate 7
-    compress
-    delaycompress
-    notifempty
-    create 0640 ${nginx_user} adm
-    sharedscripts
-    postrotate
-        [ -s /run/nginx.pid ] && kill -USR1 "\$(cat /run/nginx.pid)" 2>/dev/null || true
-    endscript
-}
-EOF
+  nginx_user="$(resolve_nginx_user)"
+  configure_sni_logrotate "${nginx_user:-www-data}" "/var/log/nginx/sni-usage.log"
 
   echo "[3/4] Configuring 'sni_users' DROP firewall on TCP 443 & installing SNI Usage/Sync Agent..."
   ipset create sni_users hash:ip timeout 86400 -exist || ipset create sni_users hash:ip -exist
@@ -2085,6 +2110,9 @@ EOF
     fi
     systemctl restart nginx
     verify_service_active "nginx"
+    local sni_nginx_user="www-data"
+    sni_nginx_user="$(resolve_nginx_user)"
+    configure_sni_logrotate "${sni_nginx_user:-www-data}" "/var/log/nginx/sni-usage.log"
     systemctl restart gaming-dns-sni.service
     verify_service_active "gaming-dns-sni"
     echo "  ${C_GREEN}✔${C_RESET} SNI Proxy & 10 GB usage meter updated."
