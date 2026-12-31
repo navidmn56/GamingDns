@@ -1195,6 +1195,7 @@ PYEOF
   install -m 0755 "${repo_dir}/backend/shared/set_brand_en.py" /opt/gaming-dns-foreign/set_brand_en.py
   install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
   install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-foreign/gaming_domains.txt
+  install -m 0644 "${repo_dir}/backend/shared/iran_ipv4.txt" /opt/gaming-dns-foreign/iran_ipv4.txt
   install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
   ln -sf /opt/gaming-dns-foreign/set_announce_en.py /usr/local/bin/gaming-dns-announce
   ln -sf /opt/gaming-dns-foreign/set_brand_en.py /usr/local/bin/gaming-dns-brand
@@ -2048,6 +2049,7 @@ EOF
     install -m 0755 "${repo_dir}/backend/shared/set_brand_en.py" /opt/gaming-dns-foreign/set_brand_en.py
     install -m 0755 "${repo_dir}/backend/shared/diagnostics.py" /opt/gaming-dns-foreign/diagnostics.py
     install -m 0644 "${repo_dir}/backend/shared/gaming_domains.txt" /opt/gaming-dns-foreign/gaming_domains.txt
+    install -m 0644 "${repo_dir}/backend/shared/iran_ipv4.txt" /opt/gaming-dns-foreign/iran_ipv4.txt
     install -m 0644 "${repo_dir}/index.html" /opt/gaming-dns-foreign/index.html.template
     ln -sf /opt/gaming-dns-foreign/set_announce_en.py /usr/local/bin/gaming-dns-announce
     ln -sf /opt/gaming-dns-foreign/set_brand_en.py /usr/local/bin/gaming-dns-brand

@@ -10,6 +10,7 @@ HMAC-SHA256, and periodically revokes expired/depleted/disabled subscriptions.
 from __future__ import annotations
 
 import argparse
+import bisect
 import contextlib
 import errno
 import hashlib
@@ -113,6 +114,84 @@ CLOUDFLARE_NETWORKS = (
 
 def is_cloudflare_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     return any(ip_obj in net for net in CLOUDFLARE_NETWORKS)
+
+
+class IranIPv4Checker:
+    """Fast O(log N) offline Iran (IR) IPv4 CIDR lookup backed by RIPE NCC ranges."""
+
+    def __init__(self, cidr_file: str = "") -> None:
+        self.path = self._resolve_path(cidr_file)
+        self._starts: list[int] = []
+        self._ends: list[int] = []
+        self._load()
+
+    @staticmethod
+    def _resolve_path(explicit: str) -> Path | None:
+        candidates: list[Path] = []
+        if explicit and explicit.strip():
+            candidates.append(Path(explicit.strip()))
+        candidates.extend(
+            [
+                Path("/opt/gaming-dns-foreign/iran_ipv4.txt"),
+                Path(__file__).resolve().with_name("iran_ipv4.txt"),
+                Path(__file__).resolve().parent.parent / "shared" / "iran_ipv4.txt",
+            ]
+        )
+        for cand in candidates:
+            if cand.is_file():
+                return cand
+        return None
+
+    def _load(self) -> None:
+        if self.path is None or not self.path.is_file():
+            LOG.warning("Iran IPv4 CIDR database not found; non-Iran IP check inactive.")
+            return
+        intervals: list[tuple[int, int]] = []
+        try:
+            for raw_line in self.path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.split("#", 1)[0].strip()
+                if not line:
+                    continue
+                try:
+                    net = ipaddress.IPv4Network(line, strict=False)
+                except ValueError:
+                    continue
+                intervals.append((int(net.network_address), int(net.broadcast_address)))
+        except OSError as exc:
+            LOG.warning("Failed reading Iran IPv4 CIDR file %s: %s", self.path, exc)
+            return
+        if not intervals:
+            return
+        intervals.sort()
+        merged: list[tuple[int, int]] = [intervals[0]]
+        for s, e in intervals[1:]:
+            prev_s, prev_e = merged[-1]
+            if s <= prev_e + 1:
+                if e > prev_e:
+                    merged[-1] = (prev_s, e)
+            else:
+                merged.append((s, e))
+        self._starts = [s for s, _ in merged]
+        self._ends = [e for _, e in merged]
+        LOG.info("Loaded %d merged Iran (IR) IPv4 ranges from %s", len(self._starts), self.path)
+
+    @property
+    def loaded(self) -> bool:
+        return len(self._starts) >= 100
+
+    @property
+    def cidr_count(self) -> int:
+        return len(self._starts)
+
+    def contains(self, ip_str: str) -> bool:
+        if not self._starts or not ip_str:
+            return False
+        try:
+            ip_int = int(ipaddress.IPv4Address(ip_str))
+        except ValueError:
+            return False
+        idx = bisect.bisect_right(self._starts, ip_int) - 1
+        return idx >= 0 and ip_int <= self._ends[idx]
 
 
 def parse_env_file(path: str) -> dict[str, str]:
@@ -233,6 +312,8 @@ class ForeignConfig:
     allow_insecure_iran_tls: bool = False
     announce_en_file: str = "/etc/gaming-dns-foreign/announce_en.txt"
     brand_en_file: str = "/etc/gaming-dns-foreign/brand_en.txt"
+    require_iran_ip: bool = True
+    iran_ipv4_file: str = ""
 
     @classmethod
     def load(cls, config_file: str | None = None) -> "ForeignConfig":
@@ -310,6 +391,8 @@ class ForeignConfig:
             or "/etc/gaming-dns-foreign/announce_en.txt",
             brand_en_file=get("BRAND_EN_FILE", "/etc/gaming-dns-foreign/brand_en.txt").strip()
             or "/etc/gaming-dns-foreign/brand_en.txt",
+            require_iran_ip=get("REQUIRE_IRAN_IP", "1").strip().lower() not in ("0", "false", "no", "off"),
+            iran_ipv4_file=get("IRAN_IPV4_FILE", "").strip(),
         )
 
 
@@ -824,6 +907,7 @@ class ForeignHTTPServer(ThreadingHTTPServer):
         self.checker = checker
         self.iran_client = iran_client
         self.limiter = limiter
+        self.iran_ip_checker = IranIPv4Checker(cfg.iran_ipv4_file)
         self._dynamic_vpn_lock = threading.Lock()
         self._dynamic_vpn_ips: set[str] = set()
         super().__init__(server_address, handler_cls)
@@ -851,6 +935,18 @@ class ForeignHTTPServer(ThreadingHTTPServer):
             return True
         with self._dynamic_vpn_lock:
             return ip in self._dynamic_vpn_ips
+
+    def is_iran_ip(self, ip: str) -> bool:
+        if not ip:
+            return False
+        if not self.iran_ip_checker.loaded:
+            return True
+        return self.iran_ip_checker.contains(ip)
+
+    def is_non_iran_ip(self, ip: str) -> bool:
+        if not ip or not self.cfg.require_iran_ip or not self.iran_ip_checker.loaded:
+            return False
+        return not self.iran_ip_checker.contains(ip)
 
     def get_announce_en(self) -> str:
         return read_announce_en_file(self.cfg.announce_en_file)
@@ -1028,20 +1124,33 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
             pass
 
         country_hint = (self.headers.get("CF-IPCountry") or "").strip().upper() if trust_cf_headers else ""
+        is_iran_ip = bool(detected_ip and self.server.is_iran_ip(detected_ip))
         is_vpn_warning = False
+        vpn_reason = ""
         if is_cf_edge_ip:
             is_vpn_warning = True
+            vpn_reason = "cloudflare_edge"
+            is_iran_ip = False
         elif detected_ip and self.server.is_vpn_ip(detected_ip):
             is_vpn_warning = True
+            vpn_reason = "known_vpn_server"
         elif country_hint and country_hint not in ("IR", "XX", "T1"):
             is_vpn_warning = True
+            vpn_reason = "non_iran_ip"
+            is_iran_ip = False
+        elif detected_ip and self.server.is_non_iran_ip(detected_ip):
+            is_vpn_warning = True
+            vpn_reason = "non_iran_ip"
+            is_iran_ip = False
 
         return {
             "rate_key": rate_key,
             "detected_ip": detected_ip,
             "ipv6_client": ipv6_client,
             "country_hint": country_hint,
+            "is_iran_ip": is_iran_ip,
             "is_vpn_warning": is_vpn_warning,
+            "vpn_reason": vpn_reason,
             "ip_source": ip_source,
         }
 
@@ -1237,7 +1346,9 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                     "detected_ip": detected_ip,
                     "ip_source": ip_info["ip_source"],
                     "ipv6_client": ip_info["ipv6_client"],
+                    "is_iran_ip": ip_info["is_iran_ip"],
                     "is_vpn_warning": ip_info["is_vpn_warning"],
+                    "vpn_reason": ip_info["vpn_reason"],
                     "country_hint": ip_info["country_hint"],
                     "registered_ips": registered_ips,
                     "max_ips": max_ips,
@@ -1338,13 +1449,22 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                 return
 
             if ip_info["is_vpn_warning"]:
+                is_foreign = ip_info.get("vpn_reason") == "non_iran_ip"
                 self._send_json(
                     HTTPStatus.BAD_REQUEST,
                     {
                         "ok": False,
-                        "error": "vpn_ip_rejected",
-                        "message_fa": "فیلترشکن شما روشن است! ابتدا VPN را خاموش کرده و سپس دوباره تلاش کنید.",
-                        "message_en": "Your VPN is ON! Turn off your VPN first and try again.",
+                        "error": "non_iran_ip" if is_foreign else "vpn_ip_rejected",
+                        "message_fa": (
+                            "آی‌پی فعلی شما خارج از ایران است (فیلترشکن یا پروکسی روشن است). لطفاً VPN را خاموش کرده و فقط با اینترنت ایران (همراه اول، ایرانسل، مخابرات و...) دوباره تلاش کنید."
+                            if is_foreign
+                            else "فیلترشکن شما روشن است! ابتدا VPN را خاموش کرده و سپس دوباره تلاش کنید."
+                        ),
+                        "message_en": (
+                            "Your current IP is outside Iran (VPN or proxy appears ON). Turn off VPN and register only from an Iranian ISP connection."
+                            if is_foreign
+                            else "Your VPN is ON! Turn off your VPN first and try again."
+                        ),
                     },
                 )
                 return
@@ -1401,6 +1521,18 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
                         "error": "vpn_ip_rejected",
                         "message_fa": "این آی‌پی متعلق به سرور فیلترشکن است! ابتدا VPN را خاموش کرده و دوباره امتحان کنید.",
                         "message_en": "This IP belongs to a VPN server! Turn off your VPN first and try again.",
+                    },
+                )
+                return
+
+            if self.server.is_non_iran_ip(target_ip):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {
+                        "ok": False,
+                        "error": "non_iran_ip",
+                        "message_fa": "آی‌پی فعلی شما خارج از ایران است (فیلترشکن یا پروکسی روشن است). لطفاً VPN را خاموش کرده و فقط با اینترنت ایران (همراه اول، ایرانسل، مخابرات و...) دوباره تلاش کنید.",
+                        "message_en": "Your current IP is outside Iran (VPN or proxy appears ON). Turn off VPN and register only from an Iranian ISP connection.",
                     },
                 )
                 return
@@ -1559,7 +1691,10 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
             quota_bytes = int(iran_test.get("quota_bytes", 10 * 1024 * 1024 * 1024))
             quota_exceeded = bool(iran_test.get("quota_exceeded", False))
             service_enabled = bool(iran_test.get("service_enabled", True))
-            vpn_flag = bool(ip_info["is_vpn_warning"] or (clean_target and self.server.is_vpn_ip(clean_target)))
+            vpn_flag = bool(
+                ip_info["is_vpn_warning"]
+                or (clean_target and (self.server.is_vpn_ip(clean_target) or self.server.is_non_iran_ip(clean_target)))
+            )
 
             sub_ok = bool(sub_status["active"]) and service_enabled and (not quota_exceeded) and (not vpn_flag)
             if not sub_status["exists"]:
@@ -1571,8 +1706,12 @@ class ForeignAPIHandler(BaseHTTPRequestHandler):
             elif quota_exceeded:
                 sub_fa, sub_en = REASON_MESSAGES["quota_exceeded"]
             elif vpn_flag:
-                sub_fa = "آی‌پی فعلی متعلق به VPN است؛ ابتدا VPN را خاموش کنید."
-                sub_en = "Current IP looks like a VPN; please turn off VPN."
+                if ip_info.get("vpn_reason") == "non_iran_ip" or (clean_target and self.server.is_non_iran_ip(clean_target)):
+                    sub_fa = "آی‌پی فعلی شما خارج از ایران است (VPN روشن است)؛ فقط اینترنت ایران مجاز است."
+                    sub_en = "Current IP is outside Iran (VPN appears ON); only Iranian ISP IPs are allowed."
+                else:
+                    sub_fa = "آی‌پی فعلی متعلق به VPN است؛ ابتدا VPN را خاموش کنید."
+                    sub_en = "Current IP looks like a VPN; please turn off VPN."
             else:
                 sub_fa = "اشتراک فعال و سهمیه ۱۰ گیگ برقرار است."
                 sub_en = "Subscription active and 10 GB quota available."

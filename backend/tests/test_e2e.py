@@ -1300,7 +1300,7 @@ def run_tests() -> None:
             # 15. Versioning, zero-timeout DNS/SNI, expanded conflict-free domains, VPN SNI check & UI polish
             ver_text = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
             assert _re.fullmatch(r"\d+\.\d+\.\d+", ver_text), ver_text
-            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 11, 3), ver_text
+            assert tuple(int(x) for x in ver_text.split(".")) >= (0, 12, 0), ver_text
 
             dom_file = REPO_ROOT / "backend" / "shared" / "gaming_domains.txt"
             redir_doms, direct_doms = render_dns_configs.load_domains(dom_file)
@@ -1450,12 +1450,33 @@ def run_tests() -> None:
                 "x.ai",
                 "grok.com",
                 "huggingface.co",
+                "spotify.com",
+                "scdn.co",
+                "spotifycdn.com",
+                "audio-ak-spotify-com.akamaized.net",
+                "spotify.map.fastly.net",
+                "discord.com",
+                "canva.com",
+                "slack.com",
+                "zoom.us",
+                "coursera.org",
+                "udemy.com",
+                "postman.com",
+                "pub.dev",
+                "flutter.dev",
+                "golang.org",
+                "tradingview.com",
+                "binance.com",
             ):
                 assert must_ai in redir_set, f"Missing expected AI domain: {must_ai}"
             nginx_map_txt = render_dns_configs.render_nginx_map(redir_doms, direct_doms)
             assert ".ai.cloudflare.com $ssl_preread_server_name;" in nginx_map_txt
             assert "\n.cloudflare.com " not in nginx_map_txt
             assert "\n.googleapis.com " not in nginx_map_txt
+            assert "\n.akamaized.net " not in nginx_map_txt
+            assert "\n.fastly.net " not in nginx_map_txt
+            assert "\n.vercel.app " not in nginx_map_txt
+            assert "\n.netlify.app " not in nginx_map_txt
             assert 'local-zone: "gemini.google.com." redirect' in ub_conf
             assert 'local-zone: "google.com." redirect' not in ub_conf
             for new_g in ("geforce.com", "gfe.nvidia.com", "kurogames.com", "bethesda.net", "nexon.com", "nintendo.com"):
@@ -1545,6 +1566,12 @@ def run_tests() -> None:
                 "sp-head-group",
                 "hdr-head-group",
                 "تمدید و حجم اضافه",
+                "remG < 5",
+                "diffSec < 5 * 86400",
+                "syncRenewBarVisibility",
+                ".apps-grid:not(.show-linux-pill) .app-windows",
+                "grid-column: 1 / -1;",
+                "dns_vpn_non_iran_warning",
                 "height: 100lvh;",
                 'id="serversModal"',
                 "sheet-handle-zone",
@@ -1701,12 +1728,52 @@ def run_tests() -> None:
             assert "<redacted>" in _inspect.getsource(foreign_dns_api.ForeignAPIHandler.log_message)
             assert "<redacted>" in _inspect.getsource(iran_dns_agent.IranAgentHandler.log_message)
 
-            # 15d. Prevent duplicate logrotate entry with /etc/logrotate.d/nginx
+            # 15d. Prevent duplicate logrotate entry with /etc/logrotate.d/nginx & deploy iran_ipv4.txt
             install_txt = (REPO_ROOT / "install.sh").read_text(encoding="utf-8")
             assert "configure_sni_logrotate()" in install_txt
             assert "rm -f /etc/logrotate.d/gaming-dns-sni" in install_txt
             assert install_txt.count('configure_sni_logrotate "') >= 2
             assert "/var/log/nginx/sni-usage.log {" not in install_txt
+            assert install_txt.count("iran_ipv4.txt") >= 2
+
+            # 15e. Strict offline RIPE NCC Iran-only IP validation (accept IR ISPs, reject foreign VPNs)
+            ir_checker = foreign_srv.iran_ip_checker
+            assert ir_checker.loaded and ir_checker.cidr_count >= 1000, ir_checker.cidr_count
+            for ir_ip in ("2.144.10.1", "5.120.10.1", "5.232.10.1", "85.15.10.1", "37.255.10.1"):
+                assert ir_checker.contains(ir_ip), f"Iran ISP IP falsely rejected: {ir_ip}"
+            for foreign_vpn_ip in ("138.201.10.1", "188.166.10.1", "45.33.32.156", "13.212.10.1", "31.145.10.1"):
+                assert not ir_checker.contains(foreign_vpn_ip), f"Foreign VPN IP falsely allowed: {foreign_vpn_ip}"
+                st_code_f, st_body_f = http_json(
+                    "GET",
+                    f"{foreign_url}/api/dns/status?sub_id=sub-onhold-2",
+                    headers={"X-Real-IP": foreign_vpn_ip},
+                )
+                assert st_code_f == 200 and st_body_f["is_vpn_warning"] is True and st_body_f["is_iran_ip"] is False, (
+                    foreign_vpn_ip,
+                    st_body_f,
+                )
+                assert st_body_f.get("vpn_reason") == "non_iran_ip", st_body_f
+                reg_code_f, reg_body_f = http_json(
+                    "POST",
+                    f"{foreign_url}/api/dns/register",
+                    {"sub_id": "sub-onhold-2"},
+                    headers={"X-Real-IP": foreign_vpn_ip},
+                )
+                assert reg_code_f == 400 and reg_body_f.get("error") == "non_iran_ip", (
+                    foreign_vpn_ip,
+                    reg_code_f,
+                    reg_body_f,
+                )
+                assert foreign_vpn_ip not in iran_srv.store.ipset.dry_run_ips
+            # Legitimate Iranian ISP IP (Hamrah Aval) is accepted cleanly
+            ir_ok_code, ir_ok_body = http_json(
+                "POST",
+                f"{foreign_url}/api/dns/register",
+                {"sub_id": "sub-onhold-2"},
+                headers={"X-Real-IP": "2.144.10.1"},
+            )
+            assert ir_ok_code == 200 and ir_ok_body.get("registered_ip") == "2.144.10.1", (ir_ok_code, ir_ok_body)
+            assert "2.144.10.1" in iran_srv.store.ipset.dry_run_ips
 
             # 16. Offline SNI short-circuit & remote :53 firewall-aware report rendering
             _rep_off = {

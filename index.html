@@ -3916,6 +3916,10 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
+      .apps-grid:not(.show-linux-pill) .app-windows {
+        grid-column: 1 / -1;
+      }
+
       .servers-search-input {
         font-size: 16px;
       }
@@ -5363,7 +5367,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           renew_bar_title: 'Renew subscription',
           renew_bar_sub: 'Fast automatic renewal via Telegram bot',
           renew_bar_btn: 'Renew / Add Data',
-          alert_low_vol: 'Only {vol} left ({pct}%)',
+          alert_low_vol: 'Only {vol} of data remaining',
           alert_low_days: 'Expires in {days}',
           alert_low_both: 'Low data ({vol}) and expires in {days}',
           alert_expired: 'Subscription has expired',
@@ -5411,6 +5415,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           dns_tag_current: 'Current',
           dns_tag_auto: 'Active',
           dns_vpn_warning: 'VPN appears ON. Disconnect VPN, tap refresh, then register your IP.',
+          dns_vpn_non_iran_warning: 'Your IP is outside Iran (VPN appears ON). Disconnect VPN, tap refresh, and register from an Iranian ISP.',
           dns_auto_reg_btn: 'Register my current IP',
           dns_quota_title: 'DNS traffic quota',
           dns_test_title: 'Connection & routing test',
@@ -5502,7 +5507,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           renew_bar_title: 'تمدید اشتراک',
           renew_bar_sub: 'تمدید سریع و خودکار از طریق ربات تلگرام',
           renew_bar_btn: 'تمدید و حجم اضافه',
-          alert_low_vol: 'تنها {vol} ({pct}٪) از حجم باقی مانده',
+          alert_low_vol: 'تنها {vol} از حجم اشتراک باقی مانده است',
           alert_low_days: 'کمتر از {days} تا پایان اعتبار',
           alert_low_both: 'حجم ({vol}) و اعتبار ({days}) رو به اتمام است',
           alert_expired: 'مدت اعتبار اشتراک به پایان رسیده است',
@@ -5550,6 +5555,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           dns_tag_current: 'فعلی',
           dns_tag_auto: 'فعال',
           dns_vpn_warning: 'فیلترشکن روشن به نظر می‌رسد. ابتدا VPN را خاموش کرده، بروزرسانی را بزنید و سپس ثبت کنید.',
+          dns_vpn_non_iran_warning: 'آی‌پی فعلی شما خارج از ایران است (VPN روشن است). فیلترشکن را خاموش کرده، بروزرسانی را بزنید و فقط با اینترنت ایران ثبت کنید.',
           dns_auto_reg_btn: 'ثبت آی‌پی فعلی من',
           dns_quota_title: 'سهمیه ترافیک DNS',
           dns_test_title: 'تست اتصال و سلامت DNS',
@@ -6502,18 +6508,18 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           }
         }
 
-        // Unified Renew Subscription Bar Live Reason (volume / days / expiry status)
+        // Unified Renew Subscription Bar — shown ONLY when remaining < 5 GB or < 5 days (or expired/depleted)
         var renewSec = document.getElementById('renewSubSection');
         var renewSubEl = document.getElementById('lblRenewBarSub');
         if (!renewSec || !renewSubEl) return;
         var hasExp = expiryTs > 0;
         var diffSec = hasExp ? expiryTs - now : Infinity;
         var isExp = hasExp && diffSec <= 0;
-        var isLowD = hasExp && diffSec > 0 && diffSec < 3 * 86400;
+        var isLowD = hasExp && diffSec > 0 && diffSec < 5 * 86400;
         var hasVol = !isUnlimited && totalGB > 0;
         var remG = hasVol ? Math.max(0, totalGB - usedGB) : Infinity;
         var isDep = hasVol && remG <= 0;
-        var isLowV = hasVol && remG > 0 && remG / totalGB < 0.2;
+        var isLowV = hasVol && remG > 0 && remG < 5;
         var sev = 'none', msg = '';
         var fmtV = function(g) { return g < 1 ? Math.max(1, Math.round(g * 1024)) + (currentLang === 'fa' ? ' مگ' : ' MB') : (g % 1 === 0 ? g.toFixed(0) : g.toFixed(1)) + (currentLang === 'fa' ? ' گیگ' : ' GB'); };
         var fmtD = function(s) { return s >= 86400 ? Math.ceil(s / 86400) + (currentLang === 'fa' ? ' روز' : ' days') : Math.max(1, Math.ceil(s / 3600)) + (currentLang === 'fa' ? ' ساعت' : ' hours'); };
@@ -6523,29 +6529,24 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         else if (isLowV && isLowD) { sev = 'warn'; msg = t.alert_low_both.replace('{vol}', fmtV(remG)).replace('{days}', fmtD(diffSec)); }
         else if (isLowV) { sev = 'warn'; msg = t.alert_low_vol.replace('{vol}', fmtV(remG)).replace('{pct}', String(Math.max(1, Math.round((remG / totalGB) * 100)))); }
         else if (isLowD) { sev = 'warn'; msg = t.alert_low_days.replace('{days}', fmtD(diffSec)); }
-        else if (hasVol && hasExp) {
-          msg = currentLang === 'fa'
-            ? (fmtV(remG) + ' حجم و ' + fmtD(diffSec) + ' اعتبار باقی‌مانده — تمدید سریع از ربات')
-            : (fmtV(remG) + ' & ' + fmtD(diffSec) + ' remaining — quick renewal via Telegram bot');
-        } else if (hasVol) {
-          msg = currentLang === 'fa'
-            ? (fmtV(remG) + ' از حجم باقی‌مانده — تمدید سریع از ربات')
-            : (fmtV(remG) + ' remaining — quick renewal via Telegram bot');
-        } else if (hasExp) {
-          msg = currentLang === 'fa'
-            ? (fmtD(diffSec) + ' از اعتبار باقی‌مانده — تمدید سریع از ربات')
-            : (fmtD(diffSec) + ' remaining — quick renewal via Telegram bot');
-        } else {
-          msg = t.renew_bar_sub;
-        }
-        renewSubEl.textContent = msg;
+        subRenewNeedsAttention = sev !== 'none';
+        if (msg) renewSubEl.textContent = msg;
         renewSec.classList.remove('is-warn', 'is-danger');
         if (sev === 'warn') renewSec.classList.add('is-warn');
         else if (sev === 'danger') renewSec.classList.add('is-danger');
+        syncRenewBarVisibility();
       }
 
       // Smart Telegram Renew Deep Link (Direct <=64 chars or Base64URL without '=')
       var subRenewBotOverride = '';
+      var subRenewUrl = '';
+      var subRenewNeedsAttention = false;
+
+      function syncRenewBarVisibility() {
+        var section = document.getElementById('renewSubSection');
+        if (!section) return;
+        section.classList.toggle('is-visible', Boolean(subRenewUrl && subRenewNeedsAttention));
+      }
       function toBase64UrlNoPad(str) {
         var bytes;
         if (typeof TextEncoder !== 'undefined') {
@@ -6616,18 +6617,12 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       function refreshRenewLinks() {
         var currentSubId = isRawTemplatePreview ? 'demo-vip-8492' : '{{ .sId }}';
         var bot = resolveRenewBotUsername();
-        var renewUrl = bot ? buildTelegramRenewUrl(bot, currentSubId) : '';
-        var section = document.getElementById('renewSubSection');
+        subRenewUrl = bot ? buildTelegramRenewUrl(bot, currentSubId) : '';
         var linkEl = document.getElementById('renewSubLink');
-        if (section && linkEl) {
-          if (renewUrl) {
-            linkEl.setAttribute('href', renewUrl);
-            section.classList.add('is-visible');
-          } else {
-            linkEl.setAttribute('href', '#renew');
-            section.classList.remove('is-visible');
-          }
+        if (linkEl) {
+          linkEl.setAttribute('href', subRenewUrl || '#renew');
         }
+        syncRenewBarVisibility();
       }
       refreshRenewLinks();
 
@@ -7695,6 +7690,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         detectedIp: '',
         ipv6Client: false,
         isVpnWarning: false,
+        vpnReason: '',
         registeredIps: [],
         maxIps: 2,
         usedBytes: 0,
@@ -7962,6 +7958,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           detTag.textContent = gamingDnsState.detectedIp ? (isCurrentRegistered ? t.dns_tag_registered : t.dns_tag_unregistered) : '--';
         }
         const vpnWarnEl = document.getElementById('dnsVpnWarning');
+        const vpnWarnLbl = document.getElementById('lblDnsVpnWarning');
+        if (vpnWarnLbl) {
+          vpnWarnLbl.textContent = gamingDnsState.vpnReason === 'non_iran_ip' ? t.dns_vpn_non_iran_warning : t.dns_vpn_warning;
+        }
         if (vpnWarnEl) vpnWarnEl.classList.toggle('is-visible', !!gamingDnsState.isVpnWarning);
 
         const autoBtn = document.getElementById('dnsAutoRegBtn');
@@ -8132,7 +8132,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           lblDnsAddressTitle: t.dns_address_title,
           lblDnsSecondaryNote: t.dns_secondary_note,
           lblDnsDetectedTitle: t.dns_detected_title,
-          lblDnsVpnWarning: t.dns_vpn_warning,
+          lblDnsVpnWarning: gamingDnsState.vpnReason === 'non_iran_ip' ? t.dns_vpn_non_iran_warning : t.dns_vpn_warning,
           lblDnsAutoRegBtn: t.dns_auto_reg_btn,
           lblDnsQuotaTitle: t.dns_quota_title,
           lblDnsTestTitle: t.dns_test_title,
@@ -8207,6 +8207,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
           gamingDnsState.detectedIp = data.detected_ip || '';
           gamingDnsState.ipv6Client = !!data.ipv6_client;
           gamingDnsState.isVpnWarning = !!data.is_vpn_warning;
+          gamingDnsState.vpnReason = data.vpn_reason || '';
           gamingDnsState.registeredIps = Array.isArray(data.registered_ips) ? data.registered_ips : [];
           gamingDnsState.maxIps = parseInt(data.max_ips, 10) || 2;
           gamingDnsState.usedBytes = Number(data.dns_used_bytes) || 0;
@@ -8266,7 +8267,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         if (gamingDnsState.busy) return;
         const t = translations[currentLang] || translations.fa;
         setDnsModalFeedback('', '');
-        if (gamingDnsState.isVpnWarning) { setDnsModalFeedback('error', t.dns_vpn_warning); return; }
+        if (gamingDnsState.isVpnWarning) { setDnsModalFeedback('error', gamingDnsState.vpnReason === 'non_iran_ip' ? t.dns_vpn_non_iran_warning : t.dns_vpn_warning); return; }
         const targetIp = validateIpv4Client(gamingDnsState.detectedIp);
         if (!targetIp) { setDnsModalFeedback('error', t.dns_invalid_ip); return; }
         gamingDnsState.busy = true;
